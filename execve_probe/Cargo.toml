@@ -1,0 +1,17 @@
+[package]
+name = "execve_probe"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+aya = { workspace = true }
+aya-log = { workspace = true }
+anyhow = { workspace = true }
+log = { workspace = true }
+tokio = { workspace = true }
+clap = { workspace = true }
+env_logger = "0.10"
+
+[[bin]]
+name = "execve_probe"
+path = "src/main.rs"
