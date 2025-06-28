@@ -1,0 +1,12 @@
+[package]
+name = "shared"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+default = ["std"]  # ← Ajoutez cette ligne
+std = []           # ← Ajoutez cette ligne
+ebpf = []
+
+[dependencies]
+# Structure pure, pas de dépendances

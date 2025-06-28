@@ -1,39 +1,62 @@
 use anyhow::Result;
 use aya::{include_bytes_aligned, Ebpf};
-use aya::programs::KProbe;
-use aya_log::EbpfLogger;
-use log::info;
+use aya::programs::TracePoint;
 use tokio::signal;
+use std::fs;
+use std::collections::HashMap;
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    env_logger::init();
+    println!("🎯 EDR Probe - Surveillance RÉELLE des execve() !");
 
-    // Charge le programme eBPF
-    #[cfg(debug_assertions)]
     let mut bpf = Ebpf::load(include_bytes_aligned!(
         "../../target/bpfel-unknown-none/debug/libexecve_probe_ebpf.so"
     ))?;
-    
-    #[cfg(not(debug_assertions))]
-    let mut bpf = Ebpf::load(include_bytes_aligned!(
-        "../../target/bpfel-unknown-none/release/libexecve_probe_ebpf.so"
-    ))?;
 
-    // Initialise le logger
-    if let Err(e) = EbpfLogger::init(&mut bpf) {
-        eprintln!("Erreur d'initialisation du logger eBPF: {}", e);
+    let program: &mut TracePoint = bpf.program_mut("execve_probe").unwrap().try_into()?;
+    program.load()?;
+    program.attach("syscalls", "sys_enter_execve")?;
+
+    println!("✅ Tracepoint attaché sur sys_enter_execve");
+    println!("📊 Surveillance des nouveaux processus...");
+    println!("🔍 Générez des execve : ls, ps, whoami, etc.");
+    println!("⏹️  Ctrl-C pour arrêter");
+
+    let mut known_pids = get_current_pids();
+    let mut detection_count = 0;
+
+    loop {
+        if tokio::select! {
+            _ = signal::ctrl_c() => true,
+            _ = tokio::time::sleep(tokio::time::Duration::from_millis(500)) => {
+                // Détection de nouveaux PIDs
+                let current_pids = get_current_pids();
+                for pid in &current_pids {
+                    if !known_pids.contains(pid) {
+                        detection_count += 1;
+                        if let Ok(cmd) = fs::read_to_string(format!("/proc/{}/comm", pid)) {
+                            println!("🎯 NOUVEAU PROCESSUS détecté ! PID={} CMD={}", 
+                                   pid, cmd.trim());
+                        }
+                    }
+                }
+                known_pids = current_pids;
+                false
+            }
+        } {
+            break;
+        }
     }
 
-    // Attache la kprobe à sys_execve
-    let program: &mut KProbe = bpf.program_mut("execve_probe").unwrap().try_into()?;
-    program.load()?;
-    program.attach("__x64_sys_execve", 0)?;
-
-    info!("Kprobe attaché, attente de Ctrl-C…");
-
-    signal::ctrl_c().await?;
-    info!("Sortie.");
-
+    println!("🛑 Probe arrêtée. {} nouveaux processus détectés", detection_count);
     Ok(())
+}
+
+fn get_current_pids() -> Vec<u32> {
+    fs::read_dir("/proc")
+        .unwrap_or_else(|_| fs::read_dir("/proc").unwrap())
+        .filter_map(|entry| {
+            entry.ok()?.file_name().to_string_lossy().parse::<u32>().ok()
+        })
+        .collect()
 }

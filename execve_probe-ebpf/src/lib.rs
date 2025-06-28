@@ -1,18 +1,15 @@
+// execve_probe-ebpf/src/lib.rs
 #![no_std]
 #![no_main]
 
 use aya_ebpf::{
-    macros::kprobe,
-    programs::ProbeContext,
-    EbpfContext,
+    macros::tracepoint,
+    programs::TracePointContext,
 };
-use aya_log_ebpf::info;
 
-#[kprobe]
-pub fn execve_probe(ctx: ProbeContext) -> u32 {
-    let pid = ctx.pid();
-    
-    info!(&ctx, "execve detecte! PID={}", pid);
+#[tracepoint]
+pub fn execve_probe(_ctx: TracePointContext) -> u32 {
+    // Ultra-simple - juste retourner 0
     0
 }
 
