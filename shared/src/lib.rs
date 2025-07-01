@@ -6,3 +6,6 @@ pub mod events;
 
 // Re-export pour faciliter l'utilisation
 pub use events::EdrEvent;
+
+// 🆕 Export des constantes pour eBPF
+pub use events::{EDR_FLAG_ARGS_TRUNCATED, EDR_FLAG_FILENAME_TRUNCATED, EDR_FLAG_FROM_PROC};

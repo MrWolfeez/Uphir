@@ -9,3 +9,6 @@ crate-type = ["cdylib"]
 [dependencies]
 aya-ebpf = "0.1"
 aya-log-ebpf = "0.1"
+
+# 🆕 Dépendance vers shared avec feature eBPF
+shared = { path = "../shared", features = ["ebpf"] }
