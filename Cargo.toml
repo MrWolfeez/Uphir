@@ -9,3 +9,8 @@ tokio = { version = "1.25", features = ["macros", "rt", "rt-multi-thread", "net"
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 log = "0.4"
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"

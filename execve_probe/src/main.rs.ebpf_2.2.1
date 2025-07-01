@@ -1,0 +1,57 @@
+use anyhow::Result;
+use aya::{include_bytes_aligned, Ebpf};
+use aya::programs::TracePoint;
+use tokio::signal;
+
+mod events;
+mod process;
+mod utils;
+
+use process::monitor::ProcessMonitor;
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    eprintln!("🎯 EDR Probe v2.2.1 - Arguments complets !");
+    eprintln!("🚀 Nouvelle fonctionnalité : Capture complète des arguments de commande");
+
+    // BPF Setup
+    let mut bpf = Ebpf::load(include_bytes_aligned!(
+        "../../target/bpfel-unknown-none/debug/libexecve_probe_ebpf.so"
+    ))?;
+
+    let program: &mut TracePoint = bpf.program_mut("execve_probe").unwrap().try_into()?;
+    program.load()?;
+    program.attach("syscalls", "sys_enter_execve")?;
+
+    eprintln!("✅ Tracepoint attaché - Arguments complets activés");
+    eprintln!("📊 Format : JSON Lines avec full_command + args détaillés");
+    eprintln!("💡 Exemples de ce qui sera capturé :");
+    eprintln!("   - git commit -m \"message\" → args: [\"commit\", \"-m\", \"message\"]");
+    eprintln!("   - curl -X POST https://api.com → args: [\"-X\", \"POST\", \"https://api.com\"]");
+    eprintln!("   - docker run --name test ubuntu → args: [\"run\", \"--name\", \"test\", \"ubuntu\"]");
+    eprintln!("⏹️  Ctrl-C pour arrêter");
+
+    // Process Monitor
+    let mut monitor = ProcessMonitor::new();
+    
+    // Main loop
+    loop {
+        if tokio::select! {
+            _ = signal::ctrl_c() => true,
+            _ = tokio::time::sleep(tokio::time::Duration::from_millis(500)) => {
+                monitor.check_new_processes();
+                false
+            }
+        } {
+            break;
+        }
+    }
+
+    monitor.print_final_stats();
+    
+    eprintln!("");
+    eprintln!("🎉 Phase 2.2.1 - Session terminée");
+    eprintln!("📈 Arguments complets capturés avec succès !");
+    
+    Ok(())
+}
