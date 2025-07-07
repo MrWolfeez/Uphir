@@ -1,0 +1,11 @@
+[unstable]
+build-std = ["core"]
+
+[target.bpfel-unknown-none]
+rustflags = [
+    "-C", "debuginfo=2", 
+    "-C", "link-arg=--btf",
+    "-C", "overflow-checks=off",
+    "-C", "panic=abort",
+    "-Z", "ub-checks=no"
+]
