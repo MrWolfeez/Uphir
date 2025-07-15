@@ -39,13 +39,20 @@ fn try_execve_probe(ctx: TracePointContext) -> Result<u32, u32> {
     let uid = uid_gid as u32;
 
     // Event simple - pas de stack overflow
-    let event = SimpleEvent {
+    // Dans execve_probe-ebpf/src/lib.rs - fonction try_execve_probe()
+    let mut event = SimpleEvent {
         timestamp_ns: timestamp,
         pid,
         uid,
         comm: [0; 16],
     };
-    
+
+    // 🔧 Ajouter ça pour remplir le nom du processus :
+    if let Ok(comm) = aya_ebpf::helpers::bpf_get_current_comm() {
+        let copy_len = core::cmp::min(comm.len(), 16);
+        event.comm[..copy_len].copy_from_slice(&comm[..copy_len]);
+    }
+        
     info!(&ctx, "📊 Simple EXECVE: PID={}, UID={}", pid, uid);
 
     // Envoyer au userspace
