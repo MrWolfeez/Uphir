@@ -1,3 +1,8 @@
+![Logo du projet](assets/logofull.png)
+![Logo du projet](assets/typo.png)
+
+
+
 # 🚀 EDR Probe - Détecteur eBPF Temps Réel
 
 **Système de surveillance d'exécution de processus avec eBPF kernel + fallback intelligent**
