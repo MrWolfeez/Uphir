@@ -1,0 +1,327 @@
+use ratatui::{
+    backend::CrosstermBackend,
+    layout::{Constraint, Direction, Layout, Rect},
+    style::{Color, Style, Modifier},
+    widgets::{Block, Borders, List, ListItem, Paragraph, Gauge},
+    Terminal, Frame,
+};
+use crossterm::{
+    event::{self, Event, KeyCode, KeyEventKind},
+    execute,
+    terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
+};
+use std::io;
+use std::sync::mpsc;
+use std::time::{SystemTime, Duration};
+use serde_json::Value;
+
+pub struct EDRDashboard {
+    events: Vec<EDREvent>,
+    stats: EDRStats,
+    mode: String,
+    should_quit: bool,
+}
+
+#[derive(Clone)]
+pub struct EDREvent {
+    pub timestamp: String,
+    pub event_type: String,
+    pub source: String,
+    pub pid: u32,
+    pub command: String,
+    pub uid: Option<u32>,
+    pub args: Vec<String>,
+}
+
+pub struct EDRStats {
+    pub total_events: u64,
+    pub ebpf_events: u64,
+    pub proc_events: u64,
+    pub events_per_sec: f64,
+    pub last_update: SystemTime,
+    pub start_time: SystemTime,
+}
+
+impl Default for EDRStats {
+    fn default() -> Self {
+        let now = SystemTime::now();
+        Self {
+            total_events: 0,
+            ebpf_events: 0,
+            proc_events: 0,
+            events_per_sec: 0.0,
+            last_update: now,
+            start_time: now,
+        }
+    }
+}
+
+impl EDRDashboard {
+    pub fn new() -> Self {
+        Self {
+            events: Vec::new(),
+            stats: EDRStats::default(),
+            mode: "Detecting...".to_string(),
+            should_quit: false,
+        }
+    }
+
+    pub fn run(&mut self, event_receiver: mpsc::Receiver<String>) -> Result<(), Box<dyn std::error::Error>> {
+        // Setup terminal
+        enable_raw_mode()?;
+        let mut stdout = io::stdout();
+        execute!(stdout, EnterAlternateScreen)?;
+        let backend = CrosstermBackend::new(stdout);
+        let mut terminal = Terminal::new(backend)?;
+
+        let mut last_stats_update = SystemTime::now();
+
+        // Main loop
+        loop {
+            // Process incoming events
+            while let Ok(json_event) = event_receiver.try_recv() {
+                if let Ok(event) = self.parse_json_event(&json_event) {
+                    self.add_event(event);
+                }
+            }
+
+            // Update stats every second
+            if last_stats_update.elapsed().unwrap_or(Duration::from_secs(0)).as_secs() >= 1 {
+                self.update_stats();
+                last_stats_update = SystemTime::now();
+            }
+
+            // Render UI
+            terminal.draw(|f| self.render_ui(f))?;
+
+            // Handle input
+            if event::poll(Duration::from_millis(100))? {
+                if let Event::Key(key) = event::read()? {
+                    if key.kind == KeyEventKind::Press {
+                        match key.code {
+                            KeyCode::Char('q') => break,
+                            KeyCode::Char('c') => self.events.clear(),
+                            KeyCode::Char('r') => self.reset_stats(),
+                            KeyCode::Char('h') => {}, // Help - à implémenter
+                            _ => {}
+                        }
+                    }
+                }
+            }
+        }
+
+        // Cleanup
+        disable_raw_mode()?;
+        execute!(terminal.backend_mut(), LeaveAlternateScreen)?;
+        terminal.show_cursor()?;
+
+        Ok(())
+    }
+
+    fn render_ui(&self, frame: &mut Frame) {
+        let chunks = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([
+                Constraint::Length(3),   // Header
+                Constraint::Length(6),   // Stats
+                Constraint::Min(0),      // Events
+                Constraint::Length(3),   // Footer
+            ])
+            .split(frame.size());
+
+        // Header
+        let uptime = self.stats.start_time.elapsed().unwrap_or(Duration::from_secs(0)).as_secs();
+        let header = Paragraph::new(format!(
+            "🛡️  EDR Probe - Mode: {} | Events: {} | Rate: {:.1}/s | Uptime: {}s",
+            self.mode, self.stats.total_events, self.stats.events_per_sec, uptime
+        ))
+        .style(Style::default().fg(Color::Green).add_modifier(Modifier::BOLD))
+        .block(Block::default().borders(Borders::ALL).title("EDR Dashboard"));
+        frame.render_widget(header, chunks[0]);
+
+        // Stats panel
+        self.render_stats_panel(frame, chunks[1]);
+
+        // Events list
+        self.render_events_panel(frame, chunks[2]);
+
+        // Footer
+        let footer = Paragraph::new("⚡ eBPF Real-time | 'q' quit | 'c' clear | 'r' reset | 'h' help")
+            .style(Style::default().fg(Color::Gray))
+            .block(Block::default().borders(Borders::ALL));
+        frame.render_widget(footer, chunks[3]);
+    }
+
+    fn render_stats_panel(&self, frame: &mut Frame, area: Rect) {
+        let stats_chunks = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([
+                Constraint::Percentage(40),
+                Constraint::Percentage(30),
+                Constraint::Percentage(30),
+            ])
+            .split(area);
+
+        // Left stats - Counters
+        let left_stats = vec![
+            format!("📊 Total Events: {}", self.stats.total_events),
+            format!("🚀 eBPF Events: {}", self.stats.ebpf_events),
+            format!("📁 /proc Events: {}", self.stats.proc_events),
+            format!("⚡ Events/sec: {:.1}", self.stats.events_per_sec),
+        ];
+
+        let left_widget = Paragraph::new(left_stats.join("\n"))
+            .block(Block::default().borders(Borders::ALL).title("Statistics"))
+            .style(Style::default().fg(Color::Cyan));
+        frame.render_widget(left_widget, stats_chunks[0]);
+
+        // Middle - eBPF Ratio Gauge
+        let ebpf_ratio = if self.stats.total_events > 0 {
+            (self.stats.ebpf_events as f64 / self.stats.total_events as f64) * 100.0
+        } else { 0.0 };
+
+        let gauge = Gauge::default()
+            .block(Block::default().borders(Borders::ALL).title("eBPF Ratio"))
+            .gauge_style(Style::default().fg(Color::Green))
+            .ratio(ebpf_ratio / 100.0)
+            .label(format!("{:.1}%", ebpf_ratio));
+        frame.render_widget(gauge, stats_chunks[1]);
+
+        // Right - Process Summary
+        let unique_pids = self.events.iter()
+            .map(|e| e.pid)
+            .collect::<std::collections::HashSet<_>>()
+            .len();
+
+        let unique_commands = self.events.iter()
+            .map(|e| &e.command)
+            .collect::<std::collections::HashSet<_>>()
+            .len();
+
+        let process_stats = vec![
+            format!("🔢 Unique PIDs: {}", unique_pids),
+            format!("📋 Commands: {}", unique_commands),
+            format!("🎯 Last PID: {}", 
+                self.events.last().map(|e| e.pid.to_string()).unwrap_or("None".to_string())),
+        ];
+
+        let process_widget = Paragraph::new(process_stats.join("\n"))
+            .block(Block::default().borders(Borders::ALL).title("Process Info"))
+            .style(Style::default().fg(Color::Yellow));
+        frame.render_widget(process_widget, stats_chunks[2]);
+    }
+
+    fn render_events_panel(&self, frame: &mut Frame, area: Rect) {
+        let events: Vec<ListItem> = self.events
+            .iter()
+            .rev()
+            .take(50) // Derniers 50 events
+            .map(|event| {
+                let source_icon = match event.source.as_str() {
+                    "ebpf_kernel" => "🚀",
+                    "proc_fallback" => "📁",
+                    _ => "❓",
+                };
+
+                let args_preview = if event.args.is_empty() {
+                    "".to_string()
+                } else {
+                    format!(" [{}]", event.args.join(" "))
+                };
+
+                ListItem::new(format!(
+                    "{} [{}] PID:{:>6} {:>12} → {}{}",
+                    source_icon,
+                    event.timestamp,
+                    event.pid,
+                    event.command,
+                    event.event_type,
+                    args_preview
+                ))
+                .style(match event.source.as_str() {
+                    "ebpf_kernel" => Style::default().fg(Color::Green),
+                    "proc_fallback" => Style::default().fg(Color::Yellow),
+                    _ => Style::default().fg(Color::White),
+                })
+            })
+            .collect();
+
+        let events_list = List::new(events)
+            .block(Block::default().borders(Borders::ALL).title("Recent Events"))
+            .highlight_style(Style::default().bg(Color::Blue).add_modifier(Modifier::BOLD));
+        frame.render_widget(events_list, area);
+    }
+
+    fn parse_json_event(&self, json_str: &str) -> Result<EDREvent, Box<dyn std::error::Error>> {
+        let json: Value = serde_json::from_str(json_str)?;
+        
+        // Extraction des arguments s'ils existent
+        let mut args = Vec::new();
+        if let Some(process) = json.get("process") {
+            if let Some(args_array) = process.get("args") {
+                if let Some(args_arr) = args_array.as_array() {
+                    for arg in args_arr {
+                        if let Some(arg_str) = arg.as_str() {
+                            args.push(arg_str.to_string());
+                        }
+                    }
+                }
+            }
+        }
+
+        Ok(EDREvent {
+            timestamp: json["timestamp"].as_str().unwrap_or("").to_string(),
+            event_type: json["event_type"].as_str().unwrap_or("unknown").to_string(),
+            source: json["source"].as_str().unwrap_or("unknown").to_string(),
+            pid: json["process"]["pid"].as_u64().unwrap_or(0) as u32,
+            command: json["process"]["command"].as_str().unwrap_or("").to_string(),
+            uid: json["process"]["uid"].as_u64().map(|u| u as u32),
+            args,
+        })
+    }
+
+    fn add_event(&mut self, event: EDREvent) {
+        // Update stats
+        self.stats.total_events += 1;
+        match event.source.as_str() {
+            "ebpf_kernel" => self.stats.ebpf_events += 1,
+            "proc_fallback" => self.stats.proc_events += 1,
+            _ => {}
+        }
+
+        // Update mode detection
+        if self.stats.ebpf_events > 0 {
+            self.mode = "eBPF Active".to_string();
+        } else if self.stats.proc_events > 0 {
+            self.mode = "/proc Fallback".to_string();
+        }
+
+        self.events.push(event);
+        
+        // Keep only last 1000 events
+        if self.events.len() > 1000 {
+            self.events.remove(0);
+        }
+    }
+
+    fn update_stats(&mut self) {
+        let now = SystemTime::now();
+        if let Ok(duration) = now.duration_since(self.stats.last_update) {
+            let seconds = duration.as_secs_f64();
+            if seconds > 0.0 {
+                // Calculate events per second over a sliding window
+                let recent_window = 10; // 10 seconds
+                let recent_events = self.events.iter()
+                    .filter(|_| true) // Could filter by timestamp if needed
+                    .count();
+                self.stats.events_per_sec = recent_events as f64 / seconds.min(recent_window as f64);
+            }
+        }
+        self.stats.last_update = now;
+    }
+
+    fn reset_stats(&mut self) {
+        self.stats = EDRStats::default();
+        self.events.clear();
+    }
+}
