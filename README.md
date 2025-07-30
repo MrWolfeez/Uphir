@@ -1,7 +1,6 @@
-![Logo du projet](assets/logofull.png)
-![Logo du projet](assets/typo.png)
-
-
+<p align="center">
+  <img src="https://media1.giphy.com/media/v1.Y2lkPTc5MGI3NjExdmd5eHB5azMwMDZpNWQ2b21nMHhyOWY0emNlMGs2em1memgweGFoayZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9cw/Xb7PgvaatFKe5U5f6M/giphy.gif" alt="Exploding brain">
+</p>
 
 # 🚀 EDR Probe - Détecteur eBPF Temps Réel
 
@@ -40,14 +39,39 @@ sudo ./target/debug/execve_probe
 {"timestamp":"2025-07-15T21:02:48Z","event_type":"execve","source":"ebpf_kernel","process":{"pid":1789806,"command":"code"}}
 ```
 
-## 🏗️ Stack Technique
+<h2>🏗️ Stack Technique</h2>
 
-| Layer | Tech | Rôle |
-|-------|------|------|
-| **Kernel** | eBPF + Aya | Tracepoint sys_enter_execve |
-| **User** | Rust + Tokio | Mode hybride + JSON |
-| **Comm** | RingBuf | Kernel→User 0-copy |
-| **Fallback** | /proc parsing | Arguments complets |
+<table>
+<tr>
+<td>
+
+<!-- Tableau Markdown ici -->
+<table>
+  <tr>
+    <th>Layer</th><th>Tech</th><th>Rôle</th>
+  </tr>
+  <tr>
+    <td><strong>Kernel</strong></td><td>eBPF + Aya</td><td>Tracepoint sys_enter_execve</td>
+  </tr>
+  <tr>
+    <td><strong>User</strong></td><td>Rust + Tokio</td><td>Mode hybride + JSON</td>
+  </tr>
+  <tr>
+    <td><strong>Comm</strong></td><td>RingBuf</td><td>Kernel→User 0-copy</td>
+  </tr>
+  <tr>
+    <td><strong>Fallback</strong></td><td>/proc parsing</td><td>Arguments complets</td>
+  </tr>
+</table>
+
+</td>
+<td style="vertical-align: top; padding-left: 20px;">
+  <img src="https://media1.giphy.com/media/v1.Y2lkPTc5MGI3NjExdjY3anJuZ2trZ3V0bzhrMzA1djlwZGxyZGZja2ZpMGg1N2szY2V0diZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9cw/WsFqtCmUcKWwAA7DUq/giphy.gif" alt="GIF" width="220" />
+</td>
+</tr>
+</table>
+
+
 
 ## 📊 Fonctionnalités Clés
 
@@ -97,3 +121,6 @@ struct SimpleEvent {
 
 ---
 **⚡ Surveillance système temps réel - eBPF + Rust + Intelligence hybride ⚡**
+
+![Logo du projet](assets/logofull.png)
+![Logo du projet](assets/typo.png)
