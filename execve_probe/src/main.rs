@@ -162,7 +162,7 @@ async fn run_ebpf_mode() -> Result<()> {
     
     // 1. Charger le fichier .so eBPF (compile-time)
     let mut bpf = Ebpf::load(include_bytes_aligned!(
-        "../../target/bpfel-unknown-none/debug/libexecve_probe_ebpf.so"
+        concat!(env!("OUT_DIR"), "/libexecve_probe_ebpf.so")
     ))?;
     
     // 2. Récupérer et attacher le tracepoint
@@ -208,7 +208,7 @@ async fn run_ebpf_mode_with_channel(tx: mpsc::Sender<String>) -> Result<()> {
     
     // 1. Charger le fichier .so eBPF (compile-time)
     let mut bpf = Ebpf::load(include_bytes_aligned!(
-        "../../target/bpfel-unknown-none/debug/libexecve_probe_ebpf.so"
+        concat!(env!("OUT_DIR"), "/libexecve_probe_ebpf.so")
     ))?;
         
     // 2. Récupérer et attacher le tracepoint
