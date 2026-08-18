@@ -1,111 +1,169 @@
-![Logo du projet](assets/logofull.png)
-![Logo du projet](assets/typo.png)
+![Uphir logo](assets/logofull.png)
+![Uphir wordmark](assets/typo.png)
 
+# Uphir EDR Probe
 
+Real-time Linux process execution monitoring with Rust, Aya, eBPF, and a
+`/proc` fallback.
 
-# 🚀 EDR Probe - Détecteur eBPF Temps Réel
+[English](README.md) | [Français](README.fr.md)
 
-**Système de surveillance d'exécution de processus avec eBPF kernel + fallback intelligent**
+## Project status
 
-## 🎯 Vue d'ensemble
+Uphir is currently a functional prototype, not yet a production-ready EDR
+agent.
 
-EDR hybride capturant les événements `execve` en temps réel via eBPF ou /proc selon les capacités système.
+The following behavior has been validated on Linux:
 
-Le diagnostic détaillé et la liste complète des corrections sont disponibles dans
-[`docs/CORRECTION_BUILD_EBPF.md`](docs/CORRECTION_BUILD_EBPF.md).
+- the eBPF object builds reproducibly with the toolchain pinned by the project;
+- the program loads into the kernel and attaches to `sys_enter_execve`;
+- events are transferred to userspace through a RingBuf;
+- timestamp, PID, UID, and the 16-byte process `comm` are exported as JSON;
+- non-root execution selects the `/proc` collector;
+- a real smoke test captured 170 events in 33.6 seconds and stopped cleanly.
 
-## Prérequis
+Current eBPF events do **not** capture the requested executable path or argv
+yet. Consequently, the JSON output currently uses `"executable": "unknown"`
+and an empty `args` array. See the [roadmap](#roadmap).
 
-- `rustup` (la nightly compatible est verrouillée dans `rust-toolchain.toml`)
-- `bpf-linker 0.11.0`, installé depuis le binaire officiel :
+## Prerequisites
+
+- Linux with eBPF support
+- `rustup`
+- `bpf-linker 0.11.0`
+
+The compatible Rust nightly and required components are pinned in
+[`rust-toolchain.toml`](rust-toolchain.toml).
+
+Install the official `bpf-linker` binary with `cargo-binstall`:
 
 ```bash
 cargo install cargo-binstall
 cargo binstall bpf-linker@0.11.0
 ```
 
-### Architecture
-```
-┌─────────────────┐    ┌──────────────────┐    ┌─────────────────┐
-│   Kernel eBPF   │───▶│  Mode Hybride    │───▶│   JSON Output   │
-│ sys_enter_execve│    │   Intelligent    │    │   Enterprise    │
-└─────────────────┘    └──────────────────┘    └─────────────────┘
-         │                       │                       │
-    RingBuf 32B            Détection Auto           Métadonnées
-         │                       │                       │
-┌─────────────────┐    ┌──────────────────┐    ┌─────────────────┐
-│   Fallback      │    │   ProcessMonitor │    │    Events       │
-│   /proc/cmdline │    │   Arguments      │    │   cpuUsage.sh   │
-└─────────────────┘    └──────────────────┘    └─────────────────┘
-```
+## Build and run
 
-## ⚡ Demo Rapide
+The userspace program and eBPF object are built together:
 
 ```bash
-# 1. Build
 cargo build
+```
 
-# 2. Run (auto-détection eBPF vs /proc)
+Run with root privileges to load and attach the eBPF program:
+
+```bash
 sudo ./target/debug/execve_probe
-
-# 3. Output temps réel
-{"timestamp":"2025-07-15T21:02:48Z","event_type":"execve","source":"ebpf_kernel","process":{"pid":1789806,"command":"code"}}
 ```
 
-## 🏗️ Stack Technique
+Run without root to use the current `/proc` fallback:
 
-| Layer | Tech | Rôle |
-|-------|------|------|
-| **Kernel** | eBPF + Aya | Tracepoint sys_enter_execve |
-| **User** | Rust + Tokio | Mode hybride + JSON |
-| **Comm** | RingBuf | Kernel→User 0-copy |
-| **Fallback** | /proc parsing | Arguments complets |
+```bash
+./target/debug/execve_probe
+```
 
-## 📊 Fonctionnalités Clés
+Start the terminal dashboard:
 
-- **🎯 Mode eBPF** : Capture kernel nanoseconde
-- **📊 Mode /proc** : Fallback avec args complets  
-- **🧠 Auto-détection** : Root + capabilities
-- **📈 JSON unifié** : Format enterprise
-- **⚡ Performance** : 10-50 events/sec
+```bash
+sudo ./target/debug/execve_probe --dashboard
+```
 
-## 🔧 Architecture Code
+The `/proc` dashboard data path is not complete yet; see [issue
+#9](https://github.com/MrWolfeez/Uphir/issues/9).
 
-```rust
-// Détection intelligente
-match detect_best_mode() {
-    EBpf => run_ebpf_mode(),    // RingBuf temps réel
-    ProcFs => run_proc_mode(),  // Polling /proc
-}
+## Example output
 
-// eBPF SimpleEvent (32 bytes)
-struct SimpleEvent {
-    timestamp_ns: u64,
-    pid: u32, uid: u32,
-    comm: [u8; 16],
+```json
+{
+  "category": "EBPF_REALTIME",
+  "event_type": "execve",
+  "process": {
+    "args": [],
+    "args_truncated": false,
+    "command": "battery.sh",
+    "executable": "unknown",
+    "full_command": "battery.sh",
+    "pid": 396391,
+    "uid": 1000
+  },
+  "source": "ebpf_kernel"
 }
 ```
 
-## 🎯 Résultats
+## Architecture
 
-**Capture réussie :**
-- ✅ `cpuUsage.sh`, `code`, `sh` détectés
-- ✅ 54 events en 6.3s (mode eBPF)
-- ✅ JSON enterprise avec métadonnées
-- ✅ Fallback gracieux /proc→eBPF
+```text
+             Linux kernel
+                  │
+       sys_enter_execve tracepoint
+                  │
+          Aya eBPF program
+                  │
+               RingBuf
+                  │
+        Rust/Tokio userspace
+           │             │
+       JSON output   TUI dashboard
 
-**Performance :**
-- Latence : <1ms (eBPF) vs 500ms (proc)
-- Memory : 32B/event (stack-friendly)
-- CPU : Minimal overhead
+Non-root fallback: /proc polling → normalized JSON
+```
 
-## 🏆 Niveau Atteint
+The eBPF build is performed by `aya-build` from `execve_probe/build.rs`. The
+resulting ELF object is copied into Cargo's `OUT_DIR` and embedded in the
+userspace executable at compile time. Runtime behavior therefore does not
+depend on an external object under `target/bpfel-unknown-none`.
 
-**EDR Enterprise avec :**
-- Architecture kernel/userspace complète
-- eBPF Rust + Aya framework maîtrisé  
-- Mode hybride intelligent production-ready
-- Output JSON structuré + métadonnées
+## Repository layout
 
----
-**⚡ Surveillance système temps réel - eBPF + Rust + Intelligence hybride ⚡**
+```text
+Uphir/
+├── execve_probe/       # Userspace loader, collectors, JSON output, and TUI
+├── execve_probe-ebpf/  # Kernel eBPF program
+├── shared/             # Types intended to be shared by both sides
+├── docs/               # Technical reports and project documentation
+├── Cargo.toml          # Workspace configuration
+└── rust-toolchain.toml # Pinned Rust nightly
+```
+
+## Development validation
+
+```bash
+cargo build
+cargo test
+```
+
+`cargo test` currently validates compilation but executes no meaningful unit
+tests. Adding tests and CI is tracked in [issue
+#10](https://github.com/MrWolfeez/Uphir/issues/10).
+
+The linker can emit `no embedded bitcode` warnings for intermediate metadata
+objects. These warnings do not prevent generation of the validated Linux BPF
+ELF artifact.
+
+## Roadmap
+
+Highest-priority work:
+
+1. [Define and test a shared versioned event ABI
+   (#17)](https://github.com/MrWolfeez/Uphir/issues/17)
+2. [Capture execve filename, arguments, and outcome
+   (#11)](https://github.com/MrWolfeez/Uphir/issues/11)
+3. [Add graceful eBPF loading and automatic `/proc` fallback
+   (#12)](https://github.com/MrWolfeez/Uphir/issues/12)
+4. [Add automated tests and CI
+   (#10)](https://github.com/MrWolfeez/Uphir/issues/10)
+
+See all [open Uphir issues](https://github.com/MrWolfeez/Uphir/issues).
+
+## Technical report
+
+The complete build failure analysis, environment changes, source changes, and
+validation results are recorded in
+[`docs/CORRECTION_BUILD_EBPF.md`](docs/CORRECTION_BUILD_EBPF.md) (French).
+
+## Security notice
+
+This prototype observes process execution and currently requires root to load
+its eBPF program. Review the code and deployment environment before using it on
+a sensitive system. Least-privilege deployment is tracked in [issue
+#20](https://github.com/MrWolfeez/Uphir/issues/20).
