@@ -10,6 +10,8 @@ autolib = false
 [[bin]]
 name = "execve_probe_ebpf"
 path = "src/lib.rs"
+test = false
+bench = false
 
 [dependencies]
 aya-ebpf = "0.1"
