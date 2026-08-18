@@ -10,16 +10,7 @@ use aya_ebpf::{
     programs::TracePointContext,
 };
 use aya_log_ebpf::info;
-
-// 🔧 Structure simple pour eBPF (éviter stack overflow)
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct SimpleEvent {
-    timestamp_ns: u64,
-    pid: u32,
-    uid: u32,
-    comm: [u8; 16],
-}
+use shared::ExecveEvent;
 
 #[map]
 static EVENTS: RingBuf = RingBuf::with_byte_size(1024 * 256, 0);
@@ -41,19 +32,14 @@ fn try_execve_probe(ctx: TracePointContext) -> Result<u32, u32> {
     let uid = uid_gid as u32;
     let comm = bpf_get_current_comm().unwrap_or([0; 16]);
 
-    let event = SimpleEvent {
-        timestamp_ns: timestamp,
-        pid,
-        uid,
-        comm,
-    };
+    let event = ExecveEvent::new(timestamp, pid, uid, comm);
 
     info!(&ctx, "📊 Simple EXECVE: PID={}, UID={}", pid, uid);
 
-    if let Some(mut entry) = EVENTS.reserve::<SimpleEvent>(0) {
+    if let Some(mut entry) = EVENTS.reserve::<ExecveEvent>(0) {
         entry.write(event);
         entry.submit(0);
-        info!(&ctx, "✅ SimpleEvent sent");
+        info!(&ctx, "✅ ExecveEvent v1 sent");
     }
 
     Ok(0)

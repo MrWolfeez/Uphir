@@ -142,15 +142,18 @@ l'objet ELF Linux BPF validé.
 
 ## Feuille de route
 
+Fondation terminée :
+
+- [ABI d'événement partagée et versionnée
+  (#17)](https://github.com/MrWolfeez/Uphir/issues/17)
+
 Travaux de priorité maximale :
 
-1. [Définir et tester une ABI d'événement partagée et versionnée
-   (#17)](https://github.com/MrWolfeez/Uphir/issues/17)
-2. [Capturer le filename, les arguments et le résultat d'execve
+1. [Capturer le filename, les arguments et le résultat d'execve
    (#11)](https://github.com/MrWolfeez/Uphir/issues/11)
-3. [Ajouter un chargement eBPF robuste et un fallback `/proc`
+2. [Ajouter un chargement eBPF robuste et un fallback `/proc`
    (#12)](https://github.com/MrWolfeez/Uphir/issues/12)
-4. [Ajouter des tests automatisés et une CI
+3. [Ajouter des tests automatisés et une CI
    (#10)](https://github.com/MrWolfeez/Uphir/issues/10)
 
 Voir toutes les [issues Uphir ouvertes](https://github.com/MrWolfeez/Uphir/issues).
@@ -160,6 +163,9 @@ Voir toutes les [issues Uphir ouvertes](https://github.com/MrWolfeez/Uphir/issue
 L'analyse complète de l'échec de build, les changements d'environnement et de
 code ainsi que les résultats de validation sont consignés dans
 [`docs/CORRECTION_BUILD_EBPF.fr.md`](docs/CORRECTION_BUILD_EBPF.fr.md).
+
+Le contrat d'événement versionné entre le noyau et le userspace est documenté
+dans [`docs/EVENT_ABI.fr.md`](docs/EVENT_ABI.fr.md).
 
 ## Note de sécurité
 

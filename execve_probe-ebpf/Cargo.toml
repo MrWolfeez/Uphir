@@ -17,5 +17,4 @@ bench = false
 aya-ebpf = "0.1"
 aya-log-ebpf = "0.1"
 
-# 🆕 Dépendance vers shared avec feature eBPF
-shared = { path = "../shared", features = ["ebpf"] }
+shared = { path = "../shared", default-features = false, features = ["ebpf"] }

@@ -142,15 +142,18 @@ ELF artifact.
 
 ## Roadmap
 
+Completed foundation:
+
+- [Shared, versioned event ABI
+  (#17)](https://github.com/MrWolfeez/Uphir/issues/17)
+
 Highest-priority work:
 
-1. [Define and test a shared versioned event ABI
-   (#17)](https://github.com/MrWolfeez/Uphir/issues/17)
-2. [Capture execve filename, arguments, and outcome
+1. [Capture execve filename, arguments, and outcome
    (#11)](https://github.com/MrWolfeez/Uphir/issues/11)
-3. [Add graceful eBPF loading and automatic `/proc` fallback
+2. [Add graceful eBPF loading and automatic `/proc` fallback
    (#12)](https://github.com/MrWolfeez/Uphir/issues/12)
-4. [Add automated tests and CI
+3. [Add automated tests and CI
    (#10)](https://github.com/MrWolfeez/Uphir/issues/10)
 
 See all [open Uphir issues](https://github.com/MrWolfeez/Uphir/issues).
@@ -160,6 +163,9 @@ See all [open Uphir issues](https://github.com/MrWolfeez/Uphir/issues).
 The complete build failure analysis, environment changes, source changes, and
 validation results are recorded in
 [`docs/CORRECTION_BUILD_EBPF.md`](docs/CORRECTION_BUILD_EBPF.md).
+
+The versioned kernel/userspace event contract is documented in
+[`docs/EVENT_ABI.md`](docs/EVENT_ABI.md).
 
 ## Security notice
 

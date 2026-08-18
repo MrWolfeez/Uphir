@@ -7,9 +7,8 @@ repository = "https://github.com/MrWolfeez/Uphir"
 description = "Shared event types for the Uphir userspace and eBPF components"
 
 [features]
-default = ["std"]  # ← Ajoutez cette ligne
-std = []           # ← Ajoutez cette ligne
+default = ["std"]
+std = []
 ebpf = []
 
 [dependencies]
-# Structure pure, pas de dépendances

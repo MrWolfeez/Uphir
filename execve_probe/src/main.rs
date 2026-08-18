@@ -1,10 +1,11 @@
-use aya::{include_bytes_aligned, Ebpf, maps::RingBuf};
-use aya::programs::TracePoint;
-use std::time::Duration;
 use anyhow::Result;
-use tokio::signal;
+use aya::programs::TracePoint;
+use aya::{include_bytes_aligned, maps::RingBuf, Ebpf};
+use shared::{parse_execve_event, ExecveEvent};
 use std::sync::mpsc;
 use std::thread;
+use std::time::Duration;
+use tokio::signal;
 
 mod events;
 mod process;
@@ -164,10 +165,10 @@ async fn run_ebpf_mode() -> Result<()> {
     program.attach("syscalls", "sys_enter_execve")?;
     
     eprintln!("✅ Tracepoint eBPF attaché sur sys_enter_execve");
-    eprintln!("📊 Écoute SimpleEvent temps réel...");
+    eprintln!("📊 Écoute ExecveEvent ABI v1 temps réel...");
     eprintln!("⏹️  Ctrl-C pour arrêter");
     
-    // 3. Accéder au RingBuf pour lire SimpleEvent
+    // 3. Accéder au RingBuf pour lire ExecveEvent
     let mut events: RingBuf<_> = bpf.map_mut("EVENTS").unwrap().try_into()?;
     
     let start_time = std::time::Instant::now();
@@ -178,12 +179,16 @@ async fn run_ebpf_mode() -> Result<()> {
         tokio::select! {
             _ = tokio::signal::ctrl_c() => break,
             _ = tokio::time::sleep(Duration::from_millis(10)) => {
-                // Lire les SimpleEvent du RingBuf
+                // Lire les ExecveEvent du RingBuf
                 while let Some(item) = events.next() {
-                    if let Ok(simple_event) = parse_simple_event(&item) {
-                        // Convertir SimpleEvent → JSON (format unifié)
-                        output_simple_event_as_json(&simple_event).await;
-                        event_count += 1;
+                    match parse_execve_event(&item) {
+                        Ok(event) => {
+                            output_execve_event_as_json(&event).await;
+                            event_count += 1;
+                        }
+                        Err(error) => {
+                            eprintln!("⚠️  Événement RingBuf rejeté: {error}");
+                        }
                     }
                 }
             }
@@ -210,9 +215,9 @@ async fn run_ebpf_mode_with_channel(tx: mpsc::Sender<String>) -> Result<()> {
     program.attach("syscalls", "sys_enter_execve")?;
     
     eprintln!("✅ Tracepoint eBPF attaché sur sys_enter_execve");
-    eprintln!("📊 Écoute SimpleEvent temps réel...");
+    eprintln!("📊 Écoute ExecveEvent ABI v1 temps réel...");
     
-    // 3. Accéder au RingBuf pour lire SimpleEvent
+    // 3. Accéder au RingBuf pour lire ExecveEvent
     let mut events: RingBuf<_> = bpf.map_mut("EVENTS").unwrap().try_into()?;
     
     // 4. Boucle de lecture temps réel
@@ -220,13 +225,17 @@ async fn run_ebpf_mode_with_channel(tx: mpsc::Sender<String>) -> Result<()> {
         tokio::select! {
             _ = tokio::signal::ctrl_c() => break,
             _ = tokio::time::sleep(Duration::from_millis(10)) => {
-                // Lire les SimpleEvent du RingBuf
+                // Lire les ExecveEvent du RingBuf
                 while let Some(item) = events.next() {
-                    if let Ok(simple_event) = parse_simple_event(&item) {
-                        // Convertir SimpleEvent → JSON et envoyer au dashboard
-                        let json_str = format_simple_event_as_json(&simple_event).await;
-                        if tx.send(json_str).is_err() {
-                            return Ok(()); // Dashboard fermé
+                    match parse_execve_event(&item) {
+                        Ok(event) => {
+                            let json_str = format_execve_event_as_json(&event).await;
+                            if tx.send(json_str).is_err() {
+                                return Ok(()); // Dashboard fermé
+                            }
+                        }
+                        Err(error) => {
+                            eprintln!("⚠️  Événement RingBuf rejeté: {error}");
                         }
                     }
                 }
@@ -237,28 +246,14 @@ async fn run_ebpf_mode_with_channel(tx: mpsc::Sender<String>) -> Result<()> {
     Ok(())
 }
 
-/// 📊 Parser SimpleEvent depuis bytes RingBuf
-fn parse_simple_event(data: &[u8]) -> Result<SimpleEvent> {
-    if data.len() < std::mem::size_of::<SimpleEvent>() {
-        return Err(anyhow::anyhow!("SimpleEvent trop court: {} bytes", data.len()));
-    }
-    
-    // Conversion bytes → SimpleEvent
-    let event = unsafe { 
-        std::ptr::read(data.as_ptr() as *const SimpleEvent)
-    };
-    
-    Ok(event)
-}
-
-/// 🎯 Convertir SimpleEvent en JSON unifié (même format que /proc)
-async fn output_simple_event_as_json(event: &SimpleEvent) {
-    let json_str = format_simple_event_as_json(event).await;
+/// 🎯 Convertir ExecveEvent en JSON unifié (même format que /proc)
+async fn output_execve_event_as_json(event: &ExecveEvent) {
+    let json_str = format_execve_event_as_json(event).await;
     println!("{}", json_str);
 }
 
-/// 🎯 Formater SimpleEvent en JSON (pour dashboard)
-async fn format_simple_event_as_json(event: &SimpleEvent) -> String {
+/// 🎯 Formater ExecveEvent en JSON (pour dashboard)
+async fn format_execve_event_as_json(event: &ExecveEvent) -> String {
     let timestamp_str = chrono::Utc::now().to_rfc3339();
     
     // Extraire comm string (null-terminated)
@@ -284,19 +279,11 @@ async fn format_simple_event_as_json(event: &SimpleEvent) -> String {
             "emoji": "⚡",
             "description": "Real-time eBPF kernel event",
             "risk_level": 30,
-            "tags": ["ebpf", "kernel", "realtime"]
+            "tags": ["ebpf", "kernel", "realtime"],
+            "event_abi_version": event.abi_version,
+            "event_size_bytes": event.event_size
         }
     });
     
     serde_json::to_string(&json_event).unwrap_or_else(|_| "{}".to_string())
-}
-
-// 📋 Structure SimpleEvent (identique au kernel)
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct SimpleEvent {
-    timestamp_ns: u64,
-    pid: u32,
-    uid: u32,
-    comm: [u8; 16],
 }
