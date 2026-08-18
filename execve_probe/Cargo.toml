@@ -2,6 +2,9 @@
 name = "execve_probe"
 version = "0.1.0"
 edition = "2021"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/MrWolfeez/Uphir"
+description = "Linux process execution monitor using Aya, eBPF, and a /proc fallback"
 
 [dependencies]
 aya = { workspace = true }

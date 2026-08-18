@@ -168,3 +168,18 @@ pour charger son programme eBPF. Examinez le code et l'environnement de
 déploiement avant de l'utiliser sur un système sensible. Le déploiement avec
 privilèges minimaux est suivi dans
 [l'issue #20](https://github.com/MrWolfeez/Uphir/issues/20).
+
+## Licence
+
+À l'exception du code eBPF, Uphir est distribué, au choix, sous les termes de
+la [licence MIT](LICENSE-MIT) ou de la
+[licence Apache 2.0](LICENSE-APACHE).
+
+Le code eBPF contenu dans `execve_probe-ebpf` est distribué, au choix, sous les
+termes de la [GNU General Public License version 2](LICENSE-GPL2) ou de la
+[licence MIT](LICENSE-MIT). L'objet eBPF généré déclare `Dual MIT/GPL` au noyau
+Linux.
+
+Sauf mention explicite contraire, toute contribution soumise intentionnellement
+à Uphir est placée sous les mêmes termes que le composant qu'elle modifie, sans
+condition supplémentaire.

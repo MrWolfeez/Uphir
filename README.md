@@ -167,3 +167,18 @@ This prototype observes process execution and currently requires root to load
 its eBPF program. Review the code and deployment environment before using it on
 a sensitive system. Least-privilege deployment is tracked in [issue
 #20](https://github.com/MrWolfeez/Uphir/issues/20).
+
+## License
+
+Except for the eBPF code, Uphir is distributed under the terms of either the
+[MIT license](LICENSE-MIT) or the [Apache License 2.0](LICENSE-APACHE), at your
+option.
+
+The eBPF code in `execve_probe-ebpf` is distributed under the terms of either
+the [GNU General Public License version 2](LICENSE-GPL2) or the
+[MIT license](LICENSE-MIT), at your option. The generated eBPF object declares
+`Dual MIT/GPL` to the Linux kernel.
+
+Unless explicitly stated otherwise, contributions intentionally submitted for
+inclusion in Uphir are licensed under the same terms as the component they
+modify, without additional terms or conditions.
