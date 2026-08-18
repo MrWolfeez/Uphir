@@ -1,65 +1,77 @@
-# Correction du build eBPF d'Uphir
+# Uphir eBPF Build Fix
 
-Date de l'intervention : 18 août 2026
+[English](CORRECTION_BUILD_EBPF.md) | [Français](CORRECTION_BUILD_EBPF.fr.md)
 
-## Résumé
+Intervention date: August 18, 2026
 
-Le problème de compilation ne venait pas principalement du code de la sonde. Il venait d'un environnement de compilation non verrouillé : la version de Rust nightly, la version de LLVM utilisée par `rustc` et celle attendue par `bpf-linker` n'étaient plus compatibles.
+## Summary
 
-L'ancienne machine possédait une combinaison d'outils qui fonctionnait, mais cette combinaison n'était décrite ni dans le dépôt ni dans une CI. Une nouvelle installation pouvait donc sélectionner des versions différentes et provoquer des erreurs LLVM, notamment autour de `memset`.
+The build failure was not primarily caused by the probe source code. The
+repository did not pin its build environment, so the Rust nightly compiler,
+the LLVM version used by `rustc`, and the LLVM generation expected by
+`bpf-linker` were no longer compatible.
 
-La correction rend maintenant le build reproductible :
+The previous machine happened to have a working combination of tools, but that
+combination was not recorded in the repository or validated by CI. A new
+installation could therefore select different versions and fail while
+translating LLVM bitcode to BPF, notably around `memset`.
 
-- Rust nightly est verrouillé dans le dépôt ;
-- `bpf-linker` est aligné sur la même génération LLVM ;
-- la sonde eBPF est compilée automatiquement par `cargo build` ;
-- l'objet eBPF est embarqué dans le binaire userspace ;
-- il n'est plus nécessaire de compiler ou copier manuellement un fichier `.so`.
+The corrected build is reproducible:
 
-## Diagnostic confirmé
+- Rust nightly is pinned in the repository;
+- `bpf-linker` is aligned with the same LLVM generation;
+- the eBPF probe is built automatically by `cargo build`;
+- the eBPF object is embedded in the userspace executable;
+- no manual compilation or copying of a `.so` file is required.
 
-### État trouvé avant la correction
+## Confirmed root cause
 
-| Élément | État trouvé | Conséquence |
+### State before the fix
+
+| Component | Observed state | Consequence |
 | --- | --- | --- |
-| Toolchain du dépôt | Aucun `rust-toolchain.toml` | Chaque machine pouvait utiliser une nightly différente |
-| Override Rust local | `nightly-2025-01-15` | `rustc` utilisait LLVM 19.1.6 |
-| LLVM système | LLVM 22.1.2 | Une compilation locale de `bpf-linker` pouvait sélectionner une autre LLVM |
-| `bpf-linker` | Version 0.11.0, génération LLVM 23 | Incompatible avec le bitcode produit par LLVM 19 |
-| Build eBPF | Commande séparée et copie conditionnelle d'un `.so` | Le build userspace dépendait d'un ancien artefact externe |
+| Repository toolchain | No `rust-toolchain.toml` | Each machine could use a different nightly |
+| Local Rust override | `nightly-2025-01-15` | `rustc` generated bitcode with LLVM 19.1.6 |
+| System LLVM | LLVM 22.1.2 | A locally built linker could select another LLVM generation |
+| `bpf-linker` | Version 0.11.0, LLVM 23 generation | Incompatible with LLVM 19 bitcode |
+| eBPF build | Separate command and conditional `.so` copy | The userspace build depended on an old external artifact |
 
-Cette combinaison expliquait pourquoi la compilation fonctionnait auparavant sur une autre machine mais plus sur celle-ci.
+This explains why the project worked on a different machine but failed in the
+current environment.
 
-### Correction concernant le mode proxy
+### Correction to the proxy proposal
 
-L'idée générale du mismatch LLVM était correcte, mais la proposition d'utiliser une feature `rust-llvm-19` ne s'applique pas à `bpf-linker 0.11.0`. Le mode proxy a été supprimé dans cette version.
+The LLVM mismatch diagnosis was correct, but the suggested
+`rust-llvm-19` proxy feature does not apply to `bpf-linker 0.11.0`. Proxy
+mode was removed in this release.
 
-La solution utilisée est donc :
+The implemented solution is:
 
-1. sélectionner la nightly attendue par `bpf-linker 0.11.0` ;
-2. utiliser le binaire officiel de cette release ;
-3. verrouiller cette nightly dans le dépôt.
+1. use the Rust nightly expected by `bpf-linker 0.11.0`;
+2. install the official binary for that release;
+3. pin the compatible nightly in the repository.
 
-Références :
+References:
 
-- [Release officielle bpf-linker 0.11.0](https://github.com/aya-rs/bpf-linker/releases/tag/v0.11.0)
-- [Documentation officielle de bpf-linker](https://github.com/aya-rs/bpf-linker)
+- [Official bpf-linker 0.11.0 release](https://github.com/aya-rs/bpf-linker/releases/tag/v0.11.0)
+- [Official bpf-linker documentation](https://github.com/aya-rs/bpf-linker)
 
-## Actions effectuées sur la machine
+## Machine-level actions
 
-### 1. Suppression de l'ancien override local
+### 1. Remove the stale local override
 
-L'override `nightly-2025-01-15`, qui imposait LLVM 19.1.6, a été retiré dans le dossier du projet :
+The `nightly-2025-01-15` override, which selected LLVM 19.1.6, was removed
+from the project directory:
 
 ```bash
 rustup override unset
 ```
 
-La sélection de Rust dépend maintenant du fichier `rust-toolchain.toml` versionné dans le dépôt.
+Rust selection now comes from the versioned `rust-toolchain.toml` file.
 
-### 2. Installation de la nightly compatible
+### 2. Install the compatible nightly
 
-La toolchain suivante a été installée :
+The following toolchain was installed:
 
 ```text
 nightly-2026-08-12
@@ -67,7 +79,7 @@ rustc 1.99.0-nightly (3d6c19bb9 2026-08-11)
 LLVM 23.1.0
 ```
 
-Commande équivalente :
+Equivalent installation command:
 
 ```bash
 rustup toolchain install nightly-2026-08-12 \
@@ -77,34 +89,38 @@ rustup toolchain install nightly-2026-08-12 \
   --component clippy
 ```
 
-### 3. Installation de `bpf-linker`
+### 3. Install `bpf-linker`
 
-Le binaire officiel Linux x86_64 de `bpf-linker 0.11.0` a été téléchargé, contrôlé puis installé dans `~/.cargo/bin/bpf-linker`.
+The official Linux x86_64 binary for `bpf-linker 0.11.0` was downloaded,
+verified, and installed as `~/.cargo/bin/bpf-linker`.
 
-SHA-256 de l'archive utilisée :
+SHA-256 of the archive used during the intervention:
 
 ```text
 10f62ba9ab7e544d538370552660efcb4f1a19153d5752bbf0f6b51f3bada450
 ```
 
-Remarque : le binaire provenant de l'archive officielle v0.11.0 affiche actuellement `bpf-linker 0.0.0` avec `bpf-linker --version`. L'origine et le hash de l'archive ont donc été vérifiés directement.
+The binary from the official v0.11.0 archive currently reports
+`bpf-linker 0.0.0` through `bpf-linker --version`. The release origin and
+archive hash were therefore verified directly.
 
-### 4. Test isolé de la sonde
+### 4. Build the probe in isolation
 
-Avant de modifier le pipeline Cargo, la sonde a été compilée directement avec la nouvelle paire nightly/linker :
+Before changing the Cargo pipeline, the probe was built directly with the new
+nightly/linker pair:
 
 ```bash
 cd execve_probe-ebpf
 cargo build --target bpfel-unknown-none
 ```
 
-Résultat : compilation réussie, sans l'ancienne erreur `memset`.
+The build completed without the previous `memset` error.
 
-## Modifications apportées au dépôt
+## Repository changes
 
 ### `rust-toolchain.toml`
 
-Nouveau fichier verrouillant l'environnement Rust :
+A new file pins the Rust environment:
 
 ```toml
 [toolchain]
@@ -113,39 +129,43 @@ components = ["rust-src", "rustfmt", "clippy"]
 profile = "minimal"
 ```
 
-Lorsqu'une commande `cargo` ou `rustc` est exécutée dans le projet, `rustup` sélectionne automatiquement cette version.
+When `cargo` or `rustc` runs inside the project, `rustup` automatically
+selects this version.
 
-### `Cargo.toml` à la racine
+### Root `Cargo.toml`
 
-Changements :
+Changes:
 
-- ajout de `default-members = ["execve_probe", "shared"]` ;
-- ajout de `aya-build = 0.2.0` ;
-- ajout de `cargo_metadata = 0.23.0`.
+- added `default-members = ["execve_probe", "shared"]`;
+- added `aya-build = 0.2.0`;
+- added `cargo_metadata = 0.23.0`.
 
-Le crate eBPF reste membre du workspace, mais il n'est plus compilé comme un programme Linux userspace par le build racine. Il est compilé spécialement pour `bpfel-unknown-none` par `aya-build`.
+The eBPF crate remains a workspace member, but the root build no longer tries
+to compile it as a normal Linux userspace program. `aya-build` compiles it
+specifically for `bpfel-unknown-none`.
 
 ### `execve_probe/build.rs`
 
-L'ancien script cherchait ce fichier :
+The old build script looked for:
 
 ```text
 ../target/bpfel-unknown-none/debug/libexecve_probe_ebpf.so
 ```
 
-Il ne le copiait que s'il existait déjà. Le résultat dépendait donc d'une compilation manuelle précédente et pouvait même réutiliser un artefact périmé.
+It copied the file only if it already existed. The userspace build therefore
+depended on an earlier manual build and could silently reuse a stale artifact.
 
-Le nouveau script :
+The new build script:
 
-- trouve le package `execve_probe-ebpf` avec les métadonnées Cargo ;
-- lance sa compilation avec `aya-build` ;
-- impose `nightly-2026-08-12` ;
-- construit une release eBPF pour `bpfel-unknown-none` ;
-- copie automatiquement l'objet dans `OUT_DIR`.
+- finds the `execve_probe-ebpf` package through Cargo metadata;
+- builds it with `aya-build`;
+- selects `nightly-2026-08-12`;
+- creates an optimized `bpfel-unknown-none` artifact;
+- copies the resulting object into Cargo's `OUT_DIR`.
 
 ### `execve_probe-ebpf/Cargo.toml`
 
-La sonde est maintenant déclarée comme un binaire eBPF :
+The probe is now declared as an eBPF binary:
 
 ```toml
 autolib = false
@@ -155,121 +175,143 @@ name = "execve_probe_ebpf"
 path = "src/lib.rs"
 ```
 
-Cela correspond au fonctionnement attendu par `aya-build`, qui compile les cibles binaires et récupère leurs artefacts.
+This matches the `aya-build` workflow, which builds binary targets and
+collects their artifacts.
 
 ### `execve_probe-ebpf/src/lib.rs`
 
-Changements :
+Changes:
 
-- récupération directe du nom de commande avec `bpf_get_current_comm()` ;
-- suppression de la copie manuelle avec `copy_from_slice`, qui pouvait générer des opérations mémoire problématiques dans le bitcode eBPF ;
-- remplacement de `static mut EVENTS` par `static EVENTS`, car `RingBuf` fournit déjà la mutabilité intérieure nécessaire ;
-- conservation des champs `timestamp_ns`, `pid`, `uid` et `comm` envoyés au userspace.
+- retrieve the command name directly with `bpf_get_current_comm()`;
+- remove the manual `copy_from_slice`, which could produce problematic
+  memory operations in eBPF bitcode;
+- replace `static mut EVENTS` with `static EVENTS`, because `RingBuf`
+  already provides the required interior mutability;
+- keep `timestamp_ns`, `pid`, `uid`, and `comm` in the userspace event.
 
 ### `execve_probe/src/main.rs`
 
-L'objet eBPF est maintenant inclus depuis `OUT_DIR` :
+The eBPF object is now included from `OUT_DIR`:
 
 ```rust
 include_bytes_aligned!(concat!(env!("OUT_DIR"), "/execve_probe_ebpf"))
 ```
 
-La détection runtime ne cherche plus un fichier dans `target/bpfel-unknown-none/debug`. Ce test était incorrect puisque l'objet est intégré au binaire au moment de la compilation.
+Runtime mode detection no longer looks for a file under
+`target/bpfel-unknown-none/debug`. That check was incorrect because the
+object is embedded in the executable at build time.
 
-La sélection du mode dépend maintenant principalement des privilèges :
+The current selection behavior is:
 
-- root : tentative de chargement eBPF ;
-- utilisateur normal : fallback `/proc`.
+- root: attempt to run in eBPF mode;
+- non-root: use the `/proc` fallback.
+
+Graceful fallback after an eBPF loading failure is planned in
+[issue #12](https://github.com/MrWolfeez/Uphir/issues/12).
 
 ### `Cargo.lock`
 
-Le lockfile a été mis à jour pour enregistrer les dépendances nécessaires à `aya-build` et `cargo_metadata`. Cela évite que Cargo choisisse silencieusement d'autres versions sur une nouvelle machine.
+The lockfile records the dependencies required by `aya-build` and
+`cargo_metadata`. This prevents Cargo from silently selecting different
+versions on another machine.
 
-### `README.md`
+### README files
 
-La documentation indique maintenant :
+The repository now uses English as its primary documentation language:
 
-- la présence de la nightly verrouillée ;
-- l'installation de `bpf-linker 0.11.0` ;
-- une seule commande de compilation : `cargo build`.
+- `README.md`: English;
+- `README.fr.md`: French;
+- each file contains a language switch;
+- build instructions use the single `cargo build` workflow.
 
-## Validation finale
+## Final validation
 
-### Build complet
-
-Commande :
+### Full build
 
 ```bash
 cargo build
 ```
 
-Résultat : succès pour le programme userspace et pour la sonde eBPF. L'erreur `memset` n'est plus présente.
+Result: the userspace program and eBPF probe both build successfully. The
+previous `memset` failure is gone.
 
-### Tests Cargo
-
-Commande :
+### Cargo tests
 
 ```bash
 cargo test
 ```
 
-Résultat : succès. Le projet ne contient actuellement aucun test unitaire exécuté, mais toutes les cibles de test se compilent correctement.
+Result: successful compilation of all test targets. The project currently
+executes no meaningful unit tests; this work is tracked in
+[issue #10](https://github.com/MrWolfeez/Uphir/issues/10).
 
-### Inspection de l'objet eBPF
+### eBPF object inspection
 
-L'artefact produit a été inspecté avec `file` et `readelf`.
-
-Résultat principal :
+The generated artifact was inspected with `file` and `readelf`.
 
 ```text
 ELF 64-bit LSB relocatable, eBPF
 Machine: Linux BPF
 ```
 
-Les éléments attendus sont présents :
+Expected elements are present:
 
-- section `tracepoint` ;
-- section `maps` ;
-- sections `.BTF` et `.BTF.ext` ;
-- symbole `execve_probe` ;
-- symbole `EVENTS`.
+- `tracepoint` section;
+- `maps` section;
+- `.BTF` and `.BTF.ext` sections;
+- `execve_probe` symbol;
+- `EVENTS` symbol.
 
-### Test sans privilèges
+### Non-root smoke test
 
-Le binaire démarre correctement sans root et sélectionne le mode `/proc` :
+The binary starts without root and selects the `/proc` mode:
 
 ```text
-eBPF nécessite privilèges root
-Mode /proc activé
+eBPF requires root privileges
+/proc mode enabled
 ```
 
-### Test restant avec le noyau
+### Kernel smoke test
 
-Le chargement et l'attachement réel du tracepoint nécessitent root et doivent être validés avec :
+The real root test completed successfully:
 
-```bash
-sudo ./target/debug/execve_probe
+- the eBPF object loaded into the kernel;
+- the `sys_enter_execve` tracepoint attached;
+- RingBuf events reached userspace;
+- PID, UID, and `comm` contained data;
+- 170 events were captured in 33.6 seconds;
+- Ctrl-C stopped the program cleanly;
+- no LLVM, `memset`, verifier, or kernel loading error occurred.
+
+Current output still shows:
+
+```json
+{
+  "args": [],
+  "executable": "unknown"
+}
 ```
 
-Dans un autre terminal, lancer quelques commandes (`ls`, `id`, `date`, etc.) doit produire des événements avec le PID, l'UID et le nom de commande.
+Capturing the requested executable path, argv, and syscall result is tracked in
+[issue #11](https://github.com/MrWolfeez/Uphir/issues/11).
 
-## Installation sur une autre machine
+## Installation on another machine
 
-À la racine d'un clone propre :
+From the root of a clean clone:
 
 ```bash
-# Installer rustup si nécessaire, puis :
+# Install rustup first if necessary, then:
 cargo install cargo-binstall
 cargo binstall bpf-linker@0.11.0
 
-# rustup lit automatiquement rust-toolchain.toml
+# rustup automatically reads rust-toolchain.toml
 cargo build
 
-# Exécution eBPF
+# Run the eBPF collector
 sudo ./target/debug/execve_probe
 ```
 
-Vérifications utiles :
+Useful checks:
 
 ```bash
 rustup show active-toolchain
@@ -277,35 +319,43 @@ rustc --version --verbose
 command -v bpf-linker
 ```
 
-Les valeurs attendues pour Rust sont `nightly-2026-08-12` et `LLVM 23.1.0`.
+Expected Rust values are `nightly-2026-08-12` and `LLVM 23.1.0`.
 
-## Avertissements non bloquants restants
+## Remaining non-blocking warnings
 
-La compilation peut encore afficher :
+The build can still report:
 
-- des messages `ignoring ... no embedded bitcode` émis par `bpf-linker` pour des métadonnées ou objets intermédiaires ;
-- des avertissements userspace concernant une variable `monitor` inutilisée dans le mode dashboard ;
-- des champs inutilisés dans `dashboard.rs`.
+- `ignoring ... no embedded bitcode` messages from `bpf-linker` for
+  metadata or intermediate objects;
+- an unused `monitor` variable in the dashboard path;
+- unused fields in `dashboard.rs`.
 
-Ces avertissements ne sont pas responsables de l'ancien échec LLVM et n'empêchent pas la génération d'un objet eBPF valide.
+These warnings did not cause the LLVM failure and do not prevent generation of
+a valid eBPF object.
 
-Le formatage global du dépôt n'est pas encore uniforme. Les fichiers touchés par cette correction ont été formatés, mais `cargo fmt --all -- --check` signale encore des différences dans plusieurs fichiers historiques.
+Formatting is not yet consistent across all historical source files. Files
+changed by the build correction were formatted, but
+`cargo fmt --all -- --check` still reports differences elsewhere. Cleanup is
+tracked in [issue #14](https://github.com/MrWolfeez/Uphir/issues/14).
 
-## Fichiers historiques non actifs
+## Inactive historical files
 
-Les fichiers suivants contiennent encore des chemins ou une ancienne stratégie de build :
+The following files still contain old paths or build strategies:
 
-- `execve_probe/build.rs.disabled` ;
-- `execve_probe/src/main.rs.ebpf_2.2.1` ;
-- différents fichiers `*.backup`.
+- `execve_probe/build.rs.disabled`;
+- `execve_probe/src/main.rs.ebpf_2.2.1`;
+- several `*.backup` files.
 
-Ils ne sont pas utilisés par Cargo et ont été conservés pour ne pas supprimer les archives du projet. Ils ne reflètent pas le pipeline actif actuel.
+Cargo does not use these files. They were preserved to avoid deleting project
+history, but they do not describe the active pipeline.
 
 ## Conclusion
 
-La cause était bien environnementale : l'ancien dépôt ne verrouillait pas la combinaison Rust/LLVM/linker. La correction ne repose plus sur l'état préalable d'une machine ni sur un ancien `.so` présent dans `target`.
+The root cause was environmental: the repository did not pin the
+Rust/LLVM/linker combination. The corrected build no longer depends on the
+previous state of a machine or on an old `.so` file under `target`.
 
-Le chemin de build actif est maintenant :
+The active build path is now:
 
 ```text
 cargo build
@@ -313,6 +363,6 @@ cargo build
     -> aya-build
     -> nightly-2026-08-12 / LLVM 23.1
     -> bpf-linker 0.11.0
-    -> objet ELF eBPF dans OUT_DIR
-    -> objet embarqué dans execve_probe
+    -> eBPF ELF object in OUT_DIR
+    -> object embedded in execve_probe
 ```

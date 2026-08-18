@@ -159,7 +159,7 @@ See all [open Uphir issues](https://github.com/MrWolfeez/Uphir/issues).
 
 The complete build failure analysis, environment changes, source changes, and
 validation results are recorded in
-[`docs/CORRECTION_BUILD_EBPF.md`](docs/CORRECTION_BUILD_EBPF.md) (French).
+[`docs/CORRECTION_BUILD_EBPF.md`](docs/CORRECTION_BUILD_EBPF.md).
 
 ## Security notice
 

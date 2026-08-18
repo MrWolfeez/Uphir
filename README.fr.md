@@ -159,7 +159,7 @@ Voir toutes les [issues Uphir ouvertes](https://github.com/MrWolfeez/Uphir/issue
 
 L'analyse complète de l'échec de build, les changements d'environnement et de
 code ainsi que les résultats de validation sont consignés dans
-[`docs/CORRECTION_BUILD_EBPF.md`](docs/CORRECTION_BUILD_EBPF.md).
+[`docs/CORRECTION_BUILD_EBPF.fr.md`](docs/CORRECTION_BUILD_EBPF.fr.md).
 
 ## Note de sécurité
 
