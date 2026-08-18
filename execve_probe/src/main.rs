@@ -90,14 +90,7 @@ async fn run_dashboard_mode() -> Result<()> {
 
 /// 🧠 Détection du meilleur mode
 async fn detect_best_mode() -> ProbeMode {
-    // Test 1: Fichier eBPF existe ?
-    let ebpf_path = "target/bpfel-unknown-none/debug/libexecve_probe_ebpf.so";
-    if !std::path::Path::new(ebpf_path).exists() {
-        eprintln!("⚠️  Fichier eBPF manquant: {}", ebpf_path);
-        return ProbeMode::ProcFs;
-    }
-    
-    // Test 2: Root ?
+    // Le programme eBPF est embarqué dans le binaire au moment du build.
     if unsafe { libc::geteuid() } != 0 {
         eprintln!("⚠️  eBPF nécessite privilèges root");
         return ProbeMode::ProcFs;
@@ -162,7 +155,7 @@ async fn run_ebpf_mode() -> Result<()> {
     
     // 1. Charger le fichier .so eBPF (compile-time)
     let mut bpf = Ebpf::load(include_bytes_aligned!(
-        concat!(env!("OUT_DIR"), "/libexecve_probe_ebpf.so")
+        concat!(env!("OUT_DIR"), "/execve_probe_ebpf")
     ))?;
     
     // 2. Récupérer et attacher le tracepoint
@@ -208,7 +201,7 @@ async fn run_ebpf_mode_with_channel(tx: mpsc::Sender<String>) -> Result<()> {
     
     // 1. Charger le fichier .so eBPF (compile-time)
     let mut bpf = Ebpf::load(include_bytes_aligned!(
-        concat!(env!("OUT_DIR"), "/libexecve_probe_ebpf.so")
+        concat!(env!("OUT_DIR"), "/execve_probe_ebpf")
     ))?;
         
     // 2. Récupérer et attacher le tracepoint

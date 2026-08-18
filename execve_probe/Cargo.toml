@@ -20,6 +20,11 @@ libc = "0.2"        # ← Déplacer ici
 ratatui = "0.26"
 crossterm = "0.27"
 
+[build-dependencies]
+anyhow = { workspace = true }
+aya-build = { workspace = true }
+cargo_metadata = { workspace = true }
+
 [[bin]]
 name = "execve_probe"
 path = "src/main.rs"

@@ -2,10 +2,12 @@
 #![no_main]
 
 use aya_ebpf::{
-    macros::{tracepoint, map},
+    helpers::{
+        bpf_get_current_comm, bpf_get_current_pid_tgid, bpf_get_current_uid_gid, bpf_ktime_get_ns,
+    },
+    macros::{map, tracepoint},
     maps::RingBuf,
     programs::TracePointContext,
-    helpers::{bpf_get_current_pid_tgid, bpf_get_current_uid_gid, bpf_ktime_get_ns},
 };
 use aya_log_ebpf::info;
 
@@ -20,7 +22,7 @@ struct SimpleEvent {
 }
 
 #[map]
-static mut EVENTS: RingBuf = RingBuf::with_byte_size(1024 * 256, 0);
+static EVENTS: RingBuf = RingBuf::with_byte_size(1024 * 256, 0);
 
 #[tracepoint]
 pub fn execve_probe(ctx: TracePointContext) -> u32 {
@@ -31,32 +33,24 @@ pub fn execve_probe(ctx: TracePointContext) -> u32 {
 }
 
 fn try_execve_probe(ctx: TracePointContext) -> Result<u32, u32> {
-    let pid_tgid = unsafe { bpf_get_current_pid_tgid() };
-    let uid_gid = unsafe { bpf_get_current_uid_gid() };
+    let pid_tgid = bpf_get_current_pid_tgid();
+    let uid_gid = bpf_get_current_uid_gid();
     let timestamp = unsafe { bpf_ktime_get_ns() };
-    
+
     let pid = (pid_tgid >> 32) as u32;
     let uid = uid_gid as u32;
+    let comm = bpf_get_current_comm().unwrap_or([0; 16]);
 
-    // Event simple - pas de stack overflow
-    // Dans execve_probe-ebpf/src/lib.rs - fonction try_execve_probe()
-    let mut event = SimpleEvent {
+    let event = SimpleEvent {
         timestamp_ns: timestamp,
         pid,
         uid,
-        comm: [0; 16],
+        comm,
     };
 
-    // 🔧 Ajouter ça pour remplir le nom du processus :
-    if let Ok(comm) = aya_ebpf::helpers::bpf_get_current_comm() {
-        let copy_len = core::cmp::min(comm.len(), 16);
-        event.comm[..copy_len].copy_from_slice(&comm[..copy_len]);
-    }
-        
     info!(&ctx, "📊 Simple EXECVE: PID={}, UID={}", pid, uid);
 
-    // Envoyer au userspace
-    if let Some(mut entry) = unsafe { EVENTS.reserve::<SimpleEvent>(0) } {
+    if let Some(mut entry) = EVENTS.reserve::<SimpleEvent>(0) {
         entry.write(event);
         entry.submit(0);
         info!(&ctx, "✅ SimpleEvent sent");

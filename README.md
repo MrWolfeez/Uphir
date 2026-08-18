@@ -11,6 +11,19 @@
 
 EDR hybride capturant les événements `execve` en temps réel via eBPF ou /proc selon les capacités système.
 
+Le diagnostic détaillé et la liste complète des corrections sont disponibles dans
+[`docs/CORRECTION_BUILD_EBPF.md`](docs/CORRECTION_BUILD_EBPF.md).
+
+## Prérequis
+
+- `rustup` (la nightly compatible est verrouillée dans `rust-toolchain.toml`)
+- `bpf-linker 0.11.0`, installé depuis le binaire officiel :
+
+```bash
+cargo install cargo-binstall
+cargo binstall bpf-linker@0.11.0
+```
+
 ### Architecture
 ```
 ┌─────────────────┐    ┌──────────────────┐    ┌─────────────────┐
@@ -31,7 +44,6 @@ EDR hybride capturant les événements `execve` en temps réel via eBPF ou /proc
 ```bash
 # 1. Build
 cargo build
-cd execve_probe-ebpf && cargo build --target bpfel-unknown-none
 
 # 2. Run (auto-détection eBPF vs /proc)
 sudo ./target/debug/execve_probe

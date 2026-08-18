@@ -2,9 +2,11 @@
 name = "execve_probe-ebpf"
 version = "0.1.0"
 edition = "2021"
+autolib = false
 
-[lib]
-crate-type = ["cdylib"]
+[[bin]]
+name = "execve_probe_ebpf"
+path = "src/lib.rs"
 
 [dependencies]
 aya-ebpf = "0.1"
