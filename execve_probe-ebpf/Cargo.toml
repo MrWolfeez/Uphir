@@ -15,6 +15,5 @@ bench = false
 
 [dependencies]
 aya-ebpf = "0.1"
-aya-log-ebpf = "0.1"
 
 shared = { path = "../shared", default-features = false, features = ["ebpf"] }
