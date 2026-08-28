@@ -22,7 +22,10 @@ The following behavior has been validated on Linux:
 - ABI v2 exports the requested executable path, argv, syscall outcome,
   timestamp, PID, UID, and the pre-exec 16-byte process `comm` as JSON;
 - truncation and failures while reading user memory are explicitly reported;
-- non-root execution selects the `/proc` collector;
+- automatic mode declares eBPF operational only after the object, both
+  tracepoints, and the RingBuf are ready;
+- an environmental initialization failure falls back to `/proc`, while
+  explicit eBPF mode exits with an actionable error;
 - a root smoke test captured 101 ABI v2 events in 8.6 seconds and stopped
   cleanly.
 
@@ -54,23 +57,32 @@ The userspace program and eBPF object are built together:
 cargo build
 ```
 
-Run with root privileges to load and attach the eBPF program:
+The default `auto` mode attempts the complete eBPF initialization and falls
+back to `/proc` only for an environmental limitation:
 
 ```bash
 sudo ./target/debug/execve_probe
-```
-
-Run without root to use the current `/proc` fallback:
-
-```bash
+# Without the required privileges, the same command falls back to /proc.
 ./target/debug/execve_probe
 ```
 
-Start the terminal dashboard:
+Require eBPF or select `/proc` explicitly:
+
+```bash
+sudo ./target/debug/execve_probe --mode ebpf
+./target/debug/execve_probe --mode proc
+```
+
+Start the terminal dashboard with any of the same modes:
 
 ```bash
 sudo ./target/debug/execve_probe --dashboard
+./target/debug/execve_probe --dashboard --mode proc
 ```
+
+Exit code `0` means normal operation (including a successful automatic
+fallback), `1` reports a runtime or required-eBPF failure, and `2` reports
+invalid CLI arguments. See the [backend selection documentation](docs/EBPF_FALLBACK.md).
 
 The `/proc` dashboard data path is not complete yet; see [issue
 #9](https://github.com/MrWolfeez/Uphir/issues/9).
@@ -126,7 +138,7 @@ The `/proc` dashboard data path is not complete yet; see [issue
            │             │
        JSON output   TUI dashboard
 
-Non-root fallback: /proc polling → normalized JSON
+Automatic environment fallback: /proc polling → normalized JSON
 ```
 
 The eBPF build is performed by `aya-build` from `execve_probe/build.rs`. The
@@ -153,9 +165,9 @@ cargo build
 cargo test --workspace
 ```
 
-The workspace currently runs 14 shared ABI/parsing tests and 2 userspace JSON
-tests. Automating these checks, the eBPF build, Clippy, formatting, and ELF
-inspection in CI remains tracked in [issue
+The workspace currently runs 14 shared ABI/parsing tests and 15 userspace
+backend-policy, CLI, and JSON tests. Automating these checks, the eBPF build,
+Clippy, formatting, and ELF inspection in CI remains tracked in [issue
 #10](https://github.com/MrWolfeez/Uphir/issues/10).
 
 The linker can emit `no embedded bitcode` warnings for intermediate metadata
@@ -170,12 +182,12 @@ Completed foundation:
   (#17)](https://github.com/MrWolfeez/Uphir/issues/17)
 - [Capture execve filename, arguments, and outcome
   (#11)](https://github.com/MrWolfeez/Uphir/issues/11)
+- [Add graceful eBPF loading and automatic `/proc` fallback
+  (#12)](https://github.com/MrWolfeez/Uphir/issues/12)
 
 Highest-priority work:
 
-1. [Add graceful eBPF loading and automatic `/proc` fallback
-   (#12)](https://github.com/MrWolfeez/Uphir/issues/12)
-2. [Add automated tests and CI
+1. [Add automated tests and CI
    (#10)](https://github.com/MrWolfeez/Uphir/issues/10)
 
 See all [open Uphir issues](https://github.com/MrWolfeez/Uphir/issues).
@@ -188,6 +200,9 @@ validation results are recorded in
 
 The versioned kernel/userspace event contract is documented in
 [`docs/EVENT_ABI.md`](docs/EVENT_ABI.md).
+
+The automatic fallback policy, initialization stages, error categories, and
+exit codes are documented in [`docs/EBPF_FALLBACK.md`](docs/EBPF_FALLBACK.md).
 
 ## Security notice
 

@@ -1,287 +1,288 @@
-use anyhow::{Context, Result};
-use aya::programs::TracePoint;
-use aya::{include_bytes_aligned, maps::RingBuf, Ebpf};
+use std::{process::ExitCode, sync::mpsc, thread, time::Duration};
+
+use anyhow::{anyhow, Result};
+use clap::Parser;
 use shared::{
     parse_execve_event, ParsedExecveEvent, EXECVE_FLAG_ARGS_TRUNCATED,
     EXECVE_FLAG_FILENAME_TRUNCATED, EXECVE_FLAG_READ_ERROR,
 };
-use std::sync::mpsc;
-use std::thread;
-use std::time::Duration;
 use tokio::signal;
 
+mod backend;
+mod dashboard;
 mod events;
 mod process;
 mod utils;
-mod dashboard;
 
-use process::monitor::ProcessMonitor;
+use backend::{decide, init_ebpf, Backend, EbpfRuntime, FatalError, InitAttempt, InitError, Mode};
 use dashboard::EDRDashboard;
+use process::monitor::ProcessMonitor;
 
-/// Mode de fonctionnement
-#[derive(Debug)]
-enum ProbeMode {
-    EBpf,       // eBPF temps réel  
-    ProcFs,     // Polling /proc
+const EXIT_SUCCESS: u8 = 0;
+const EXIT_RUNTIME_ERROR: u8 = 1;
+const EXIT_CLI_ERROR: u8 = 2;
+
+#[derive(Debug, Parser)]
+#[command(
+    name = "execve_probe",
+    version,
+    about = "Surveille les exécutions Linux avec eBPF et un fallback /proc"
+)]
+struct Cli {
+    /// Affiche le dashboard TUI.
+    #[arg(long)]
+    dashboard: bool,
+
+    /// Sélectionne automatiquement le backend ou impose eBPF ou /proc.
+    #[arg(long, value_enum, default_value_t = Mode::Auto)]
+    mode: Mode,
 }
 
 #[tokio::main]
-async fn main() -> Result<()> {
-    let args: Vec<String> = std::env::args().collect();
-    
-    // 🎯 Mode dashboard TUI
-    if args.len() > 1 && args[1] == "--dashboard" {
-        eprintln!("🎯 EDR Probe v2.3.0 - Mode Dashboard TUI");
-        return run_dashboard_mode().await;
-    }
-    
-    eprintln!("🎯 EDR Probe v2.3.0 - Mode Hybride Intelligent");
-    eprintln!("🔍 Détection automatique du meilleur mode...");
-    eprintln!("💡 Utilisez --dashboard pour l'interface TUI");
-
-    // 🧠 Détection intelligente
-    let mode = detect_best_mode().await;
-    
-    match mode {
-        ProbeMode::EBpf => {
-            eprintln!("🚀 Mode eBPF activé !");
-            run_ebpf_mode().await
+async fn main() -> ExitCode {
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(error) => {
+            let exit_code = if error.use_stderr() {
+                EXIT_CLI_ERROR
+            } else {
+                EXIT_SUCCESS
+            };
+            if let Err(print_error) = error.print() {
+                eprintln!("Impossible d'afficher l'aide CLI : {print_error}");
+            }
+            return ExitCode::from(exit_code);
         }
-        ProbeMode::ProcFs => {
-            eprintln!("📊 Mode /proc activé - Arguments complets !");
-            run_proc_mode().await
+    };
+
+    match run(cli).await {
+        Ok(()) => ExitCode::from(EXIT_SUCCESS),
+        Err(error) => {
+            eprintln!("❌ {error:#}");
+            ExitCode::from(EXIT_RUNTIME_ERROR)
         }
     }
 }
 
-/// 🎯 Mode Dashboard TUI avec votre EDR
-async fn run_dashboard_mode() -> Result<()> {
+async fn run(cli: Cli) -> Result<()> {
+    if cli.dashboard {
+        eprintln!("🎯 EDR Probe v2.3.0 - Mode Dashboard TUI");
+    } else {
+        eprintln!("🎯 EDR Probe v2.3.0 - Mode Hybride Intelligent");
+        eprintln!("💡 Utilisez --dashboard pour l'interface TUI");
+    }
+    eprintln!("🔧 Mode demandé : {}", cli.mode);
+
+    let backend = initialize_backend(cli.mode).map_err(anyhow::Error::new)?;
+
+    if cli.dashboard {
+        run_dashboard_mode(backend).await
+    } else {
+        match backend {
+            Backend::Ebpf(runtime) => run_ebpf_mode(runtime, OutputTarget::Stdout).await,
+            Backend::ProcFs { .. } => {
+                eprintln!("📊 Mode /proc activé - Arguments complets !");
+                run_proc_mode().await
+            }
+        }
+    }
+}
+
+fn initialize_backend(mode: Mode) -> std::result::Result<Backend<EbpfRuntime>, FatalError> {
+    let attempt = match mode {
+        Mode::ProcFs => InitAttempt::Skipped,
+        Mode::Auto | Mode::Ebpf => {
+            eprintln!("📡 Initialisation complète du backend eBPF...");
+            match init_ebpf() {
+                Ok(runtime) => InitAttempt::Ready(runtime),
+                Err(error) => InitAttempt::Failed(error),
+            }
+        }
+    };
+
+    match decide(mode, attempt) {
+        Ok(Backend::Ebpf(runtime)) => {
+            eprintln!(
+                "✅ Backend eBPF opérationnel : sys_enter_execve, sys_exit_execve et EVENTS prêts"
+            );
+            Ok(Backend::Ebpf(runtime))
+        }
+        Ok(Backend::ProcFs {
+            fallback_reason: Some(error),
+        }) => {
+            eprintln!("⚠️  Initialisation eBPF impossible : {}", error.detailed());
+            print_privilege_hint(&error);
+            eprintln!("📁 Fallback automatique vers /proc");
+            Ok(Backend::ProcFs {
+                fallback_reason: Some(error),
+            })
+        }
+        Ok(Backend::ProcFs {
+            fallback_reason: None,
+        }) => {
+            eprintln!("📁 Backend /proc demandé explicitement ; eBPF non tenté");
+            Ok(Backend::ProcFs {
+                fallback_reason: None,
+            })
+        }
+        Err(error) => {
+            if let Some(init_error) = error.init_error() {
+                print_privilege_hint(init_error);
+            }
+            Err(error)
+        }
+    }
+}
+
+fn print_privilege_hint(error: &InitError) {
+    if error.category() == backend::InitErrorCategory::Environment
+        && unsafe { libc::geteuid() } != 0
+    {
+        eprintln!(
+            "ℹ️  UID effectif non-root ; vérifiez root ou les capabilities BPF/PERFMON requises"
+        );
+    }
+}
+
+/// Dashboard TUI using the already selected backend.
+async fn run_dashboard_mode(backend: Backend<EbpfRuntime>) -> Result<()> {
+    let (mode_label, warning) = match &backend {
+        Backend::Ebpf(_) => ("eBPF Active", None),
+        Backend::ProcFs { fallback_reason } => {
+            let cause = fallback_reason
+                .as_ref()
+                .map(|error| format!(" Cause : {}.", error.stage()))
+                .unwrap_or_default();
+            (
+                "/proc Fallback",
+                Some(format!(
+                    "⚠ Backend /proc actif.{cause} Streaming dashboard limité : issue #9."
+                )),
+            )
+        }
+    };
+
     let (tx, rx) = mpsc::channel();
-    
-    // 🧠 Détection du meilleur mode
-    let mode = detect_best_mode().await;
-    
-    // Thread pour votre EDR existant
-    let edr_tx = tx.clone();
-    tokio::spawn(async move {
-        match mode {
-            ProbeMode::EBpf => {
-                if let Err(e) = run_ebpf_mode_with_channel(edr_tx).await {
-                    eprintln!("❌ Erreur eBPF: {}", e);
-                }
-            }
-            ProbeMode::ProcFs => {
-                if let Err(e) = run_proc_mode_with_channel(edr_tx).await {
-                    eprintln!("❌ Erreur /proc: {}", e);
-                }
-            }
+    let producer_handle = tokio::spawn(async move {
+        let result = match backend {
+            Backend::Ebpf(runtime) => run_ebpf_mode(runtime, OutputTarget::Dashboard(tx)).await,
+            Backend::ProcFs { .. } => run_proc_mode_with_channel(tx).await,
+        };
+        if let Err(error) = result {
+            eprintln!("❌ Erreur du collecteur : {error:#}");
         }
     });
-    
-    // Dashboard UI dans un thread séparé
+
     let dashboard_handle = thread::spawn(move || {
-        let mut dashboard = EDRDashboard::new();
-        if let Err(e) = dashboard.run(rx) {
-            eprintln!("❌ Erreur Dashboard: {}", e);
+        let mut dashboard = EDRDashboard::new(mode_label, warning);
+        if let Err(error) = dashboard.run(rx) {
+            eprintln!("❌ Erreur Dashboard : {error}");
         }
     });
-    
-    // Attendre la fin du dashboard
-    dashboard_handle.join().unwrap();
-    
+
+    dashboard_handle
+        .join()
+        .map_err(|_| anyhow!("le thread du dashboard a paniqué"))?;
+    producer_handle.abort();
+    let _ = producer_handle.await;
+
     Ok(())
 }
 
-/// 🧠 Détection du meilleur mode
-async fn detect_best_mode() -> ProbeMode {
-    // Le programme eBPF est embarqué dans le binaire au moment du build.
-    if unsafe { libc::geteuid() } != 0 {
-        eprintln!("⚠️  eBPF nécessite privilèges root");
-        return ProbeMode::ProcFs;
-    }
-    
-    eprintln!("✅ eBPF disponible et fonctionnel");
-    ProbeMode::EBpf
-}
-
-/// 📊 Mode /proc (votre code Phase 2.2.1)
+/// `/proc` collector for the terminal output.
 async fn run_proc_mode() -> Result<()> {
     eprintln!("📁 Monitoring /proc avec arguments complets...");
     eprintln!("⏱️  Polling: 500ms | Format: JSON avec args");
     eprintln!("⏹️  Ctrl-C pour arrêter");
-    
+
     let mut monitor = ProcessMonitor::new();
-    
+
     loop {
         tokio::select! {
             _ = signal::ctrl_c() => break,
-            _ = tokio::time::sleep(tokio::time::Duration::from_millis(500)) => {
+            _ = tokio::time::sleep(Duration::from_millis(500)) => {
                 monitor.check_new_processes();
             }
         }
     }
-    
+
     monitor.print_final_stats();
     eprintln!("🎉 Session terminée - Mode hybride opérationnel !");
-    
+
     Ok(())
 }
 
-/// 📊 Mode /proc avec channel (pour dashboard)
-async fn run_proc_mode_with_channel(tx: mpsc::Sender<String>) -> Result<()> {
-    eprintln!("📁 Monitoring /proc avec arguments complets...");
-    
-    let mut monitor = ProcessMonitor::new();
-    
+/// `/proc` placeholder producer for the dashboard. Event delivery is #9.
+async fn run_proc_mode_with_channel(_tx: mpsc::Sender<String>) -> Result<()> {
+    eprintln!("📁 Monitoring /proc pour le dashboard...");
+    eprintln!("⚠️  Streaming /proc du dashboard non implémenté : issue #9");
+
     loop {
         tokio::select! {
             _ = signal::ctrl_c() => break,
-            _ = tokio::time::sleep(tokio::time::Duration::from_millis(500)) => {
-                // Simulation temporaire - remplacer par vraie méthode
-                let new_processes: Vec<String> = vec![];
-                
-                // Envoyer au dashboard
-                for process_json in new_processes {
-                    if tx.send(process_json).is_err() {
-                        return Ok(()); // Dashboard fermé
-                    }
-                }
-            }
+            _ = tokio::time::sleep(Duration::from_millis(500)) => {}
         }
     }
-    
+
     Ok(())
 }
 
-/// 🚀 Mode eBPF RÉEL avec chargement .so et communication RingBuf
-async fn run_ebpf_mode() -> Result<()> {
-    eprintln!("📡 Chargement du programme eBPF...");
-    
-    // 1. Charger le fichier .so eBPF (compile-time)
-    let mut bpf = Ebpf::load(include_bytes_aligned!(
-        concat!(env!("OUT_DIR"), "/execve_probe_ebpf")
-    ))?;
-    
-    // 2. Récupérer et attacher le tracepoint
-    let enter_program: &mut TracePoint = bpf
-        .program_mut("execve_probe")
-        .context("programme eBPF execve_probe absent")?
-        .try_into()?;
-    enter_program.load()?;
-    enter_program.attach("syscalls", "sys_enter_execve")?;
+enum OutputTarget {
+    Stdout,
+    Dashboard(mpsc::Sender<String>),
+}
 
-    let exit_program: &mut TracePoint = bpf
-        .program_mut("execve_exit")
-        .context("programme eBPF execve_exit absent")?
-        .try_into()?;
-    exit_program.load()?;
-    exit_program.attach("syscalls", "sys_exit_execve")?;
-    
-    eprintln!("✅ Tracepoints eBPF attachés sur sys_enter_execve et sys_exit_execve");
+impl OutputTarget {
+    fn emit(&self, json: String) -> bool {
+        match self {
+            Self::Stdout => {
+                println!("{json}");
+                true
+            }
+            Self::Dashboard(tx) => tx.send(json).is_ok(),
+        }
+    }
+}
+
+/// Consume an initialized eBPF runtime for stdout or the dashboard channel.
+async fn run_ebpf_mode(mut runtime: EbpfRuntime, output: OutputTarget) -> Result<()> {
     eprintln!("📊 Écoute ExecveEvent ABI v2 temps réel...");
     eprintln!("⏹️  Ctrl-C pour arrêter");
-    
-    // 3. Accéder au RingBuf pour lire ExecveEvent
-    let mut events: RingBuf<_> = bpf
-        .map_mut("EVENTS")
-        .context("map eBPF EVENTS absente")?
-        .try_into()?;
-    
+
     let start_time = std::time::Instant::now();
     let mut event_count = 0u64;
-    
-    // 4. Boucle de lecture temps réel
-    loop {
+
+    'monitoring: loop {
         tokio::select! {
-            _ = tokio::signal::ctrl_c() => break,
+            _ = signal::ctrl_c() => break,
             _ = tokio::time::sleep(Duration::from_millis(10)) => {
-                // Lire les ExecveEvent du RingBuf
-                while let Some(item) = events.next() {
+                while let Some(item) = runtime.events.next() {
                     match parse_execve_event(&item) {
                         Ok(event) => {
-                            output_execve_event_as_json(&event);
+                            if !output.emit(format_execve_event_as_json(&event)) {
+                                eprintln!("ℹ️  Consommateur fermé ; arrêt du collecteur eBPF");
+                                break 'monitoring;
+                            }
                             event_count += 1;
                         }
                         Err(error) => {
-                            eprintln!("⚠️  Événement RingBuf rejeté: {error}");
+                            eprintln!("⚠️  Événement RingBuf rejeté : {error}");
                         }
                     }
                 }
             }
         }
     }
-    
-    eprintln!("🎉 Mode eBPF terminé - {} events capturés temps réel !", event_count);
+
+    eprintln!("🎉 Mode eBPF terminé - {event_count} événements capturés en temps réel !");
     eprintln!("⏱️  Uptime: {:.1}s", start_time.elapsed().as_secs_f64());
     Ok(())
 }
 
-/// 🚀 Mode eBPF avec channel (pour dashboard)
-async fn run_ebpf_mode_with_channel(tx: mpsc::Sender<String>) -> Result<()> {
-    eprintln!("📡 Chargement du programme eBPF...");
-    
-    // 1. Charger le fichier .so eBPF (compile-time)
-    let mut bpf = Ebpf::load(include_bytes_aligned!(
-        concat!(env!("OUT_DIR"), "/execve_probe_ebpf")
-    ))?;
-        
-    // 2. Récupérer et attacher le tracepoint
-    let enter_program: &mut TracePoint = bpf
-        .program_mut("execve_probe")
-        .context("programme eBPF execve_probe absent")?
-        .try_into()?;
-    enter_program.load()?;
-    enter_program.attach("syscalls", "sys_enter_execve")?;
-
-    let exit_program: &mut TracePoint = bpf
-        .program_mut("execve_exit")
-        .context("programme eBPF execve_exit absent")?
-        .try_into()?;
-    exit_program.load()?;
-    exit_program.attach("syscalls", "sys_exit_execve")?;
-    
-    eprintln!("✅ Tracepoints eBPF attachés sur sys_enter_execve et sys_exit_execve");
-    eprintln!("📊 Écoute ExecveEvent ABI v2 temps réel...");
-    
-    // 3. Accéder au RingBuf pour lire ExecveEvent
-    let mut events: RingBuf<_> = bpf
-        .map_mut("EVENTS")
-        .context("map eBPF EVENTS absente")?
-        .try_into()?;
-    
-    // 4. Boucle de lecture temps réel
-    loop {
-        tokio::select! {
-            _ = tokio::signal::ctrl_c() => break,
-            _ = tokio::time::sleep(Duration::from_millis(10)) => {
-                // Lire les ExecveEvent du RingBuf
-                while let Some(item) = events.next() {
-                    match parse_execve_event(&item) {
-                        Ok(event) => {
-                            let json_str = format_execve_event_as_json(&event);
-                            if tx.send(json_str).is_err() {
-                                return Ok(()); // Dashboard fermé
-                            }
-                        }
-                        Err(error) => {
-                            eprintln!("⚠️  Événement RingBuf rejeté: {error}");
-                        }
-                    }
-                }
-            }
-        }
-    }
-    
-    Ok(())
-}
-
-/// 🎯 Convertir ExecveEvent en JSON unifié (même format que /proc)
-fn output_execve_event_as_json(event: &ParsedExecveEvent) {
-    let json_str = format_execve_event_as_json(event);
-    println!("{}", json_str);
-}
-
-/// 🎯 Formater ExecveEvent en JSON (pour dashboard)
+/*
+ * JSON event formatting stays shared by stdout and dashboard output below.
+ */
+/// Format an ExecveEvent as normalized JSON for stdout or the dashboard.
 fn format_execve_event_as_json(event: &ParsedExecveEvent) -> String {
     let timestamp_str = chrono::Utc::now().to_rfc3339();
 
@@ -385,19 +386,59 @@ fn format_execve_event_as_json(event: &ParsedExecveEvent) -> String {
             "capture": capture
         }
     });
-    
+
     serde_json::to_string(&json_event).unwrap_or_else(|_| "{}".to_string())
 }
 
 fn nul_terminated_string(bytes: &[u8]) -> String {
-    let end = bytes.iter().position(|byte| *byte == 0).unwrap_or(bytes.len());
+    let end = bytes
+        .iter()
+        .position(|byte| *byte == 0)
+        .unwrap_or(bytes.len());
     String::from_utf8_lossy(&bytes[..end]).into_owned()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use shared::{ExecveEvent, EXECVE_FLAG_ARGS_TRUNCATED};
+
+    use super::*;
+
+    #[test]
+    fn cli_defaults_to_auto_without_dashboard() {
+        let cli = Cli::try_parse_from(["execve_probe"]).expect("default CLI should parse");
+
+        assert_eq!(cli.mode, Mode::Auto);
+        assert!(!cli.dashboard);
+    }
+
+    #[test]
+    fn cli_accepts_each_explicit_mode_and_dashboard_in_any_order() {
+        for (value, expected) in [
+            ("auto", Mode::Auto),
+            ("ebpf", Mode::Ebpf),
+            ("proc", Mode::ProcFs),
+            ("proc-fs", Mode::ProcFs),
+        ] {
+            let cli = Cli::try_parse_from(["execve_probe", "--dashboard", "--mode", value])
+                .expect("explicit mode should parse");
+            assert_eq!(cli.mode, expected);
+            assert!(cli.dashboard);
+        }
+
+        let cli = Cli::try_parse_from(["execve_probe", "--mode", "proc", "--dashboard"])
+            .expect("option order should not matter");
+        assert_eq!(cli.mode, Mode::ProcFs);
+        assert!(cli.dashboard);
+    }
+
+    #[test]
+    fn invalid_cli_value_uses_the_documented_exit_code() {
+        let error = Cli::try_parse_from(["execve_probe", "--mode", "invalid"])
+            .expect_err("invalid mode must be rejected");
+
+        assert_eq!(error.exit_code(), i32::from(EXIT_CLI_ERROR));
+    }
 
     fn captured_event(syscall_ret: i64) -> ParsedExecveEvent {
         let mut event = ExecveEvent::new(42, 1234, 1000, *b"fish\0\0\0\0\0\0\0\0\0\0\0\0");
@@ -405,7 +446,10 @@ mod tests {
         event.filename[..12].copy_from_slice(b"/usr/bin/git");
         event.filename_len = 12;
 
-        for (index, argument) in [b"git".as_slice(), b"status".as_slice()].into_iter().enumerate() {
+        for (index, argument) in [b"git".as_slice(), b"status".as_slice()]
+            .into_iter()
+            .enumerate()
+        {
             event.arguments[index][..argument.len()].copy_from_slice(argument);
             event.argument_lengths[index] = argument.len() as u8;
             event.args_total_len += argument.len() as u16;
@@ -437,10 +481,9 @@ mod tests {
             ParsedExecveEvent::V1(_) => unreachable!(),
         };
         event.flags |= EXECVE_FLAG_ARGS_TRUNCATED;
-        let json: serde_json::Value = serde_json::from_str(&format_execve_event_as_json(
-            &ParsedExecveEvent::V2(event),
-        ))
-        .unwrap();
+        let json: serde_json::Value =
+            serde_json::from_str(&format_execve_event_as_json(&ParsedExecveEvent::V2(event)))
+                .unwrap();
 
         assert_eq!(json["process"]["exec_succeeded"], false);
         assert_eq!(json["process"]["syscall_result"], -2);

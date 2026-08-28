@@ -19,7 +19,7 @@ pub struct EDRDashboard {
     events: Vec<EDREvent>,
     stats: EDRStats,
     mode: String,
-    should_quit: bool,
+    warning: Option<String>,
 }
 
 #[derive(Clone)]
@@ -57,12 +57,12 @@ impl Default for EDRStats {
 }
 
 impl EDRDashboard {
-    pub fn new() -> Self {
+    pub fn new(mode: impl Into<String>, warning: Option<String>) -> Self {
         Self {
             events: Vec::new(),
             stats: EDRStats::default(),
-            mode: "Detecting...".to_string(),
-            should_quit: false,
+            mode: mode.into(),
+            warning,
         }
     }
 
@@ -119,10 +119,11 @@ impl EDRDashboard {
     }
 
     fn render_ui(&self, frame: &mut Frame) {
+        let header_height = if self.warning.is_some() { 4 } else { 3 };
         let chunks = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
-                Constraint::Length(3),   // Header
+                Constraint::Length(header_height), // Header
                 Constraint::Length(6),   // Stats
                 Constraint::Min(0),      // Events
                 Constraint::Length(3),   // Footer
@@ -131,11 +132,21 @@ impl EDRDashboard {
 
         // Header
         let uptime = self.stats.start_time.elapsed().unwrap_or(Duration::from_secs(0)).as_secs();
-        let header = Paragraph::new(format!(
+        let mut header_text = format!(
             "🛡️  EDR Probe - Mode: {} | Events: {} | Rate: {:.1}/s | Uptime: {}s",
             self.mode, self.stats.total_events, self.stats.events_per_sec, uptime
-        ))
-        .style(Style::default().fg(Color::Green).add_modifier(Modifier::BOLD))
+        );
+        if let Some(warning) = &self.warning {
+            header_text.push('\n');
+            header_text.push_str(warning);
+        }
+        let header_color = if self.warning.is_some() {
+            Color::Yellow
+        } else {
+            Color::Green
+        };
+        let header = Paragraph::new(header_text)
+        .style(Style::default().fg(header_color).add_modifier(Modifier::BOLD))
         .block(Block::default().borders(Borders::ALL).title("EDR Dashboard"));
         frame.render_widget(header, chunks[0]);
 
@@ -228,12 +239,17 @@ impl EDRDashboard {
                 } else {
                     format!(" [{}]", event.args.join(" "))
                 };
+                let uid = event
+                    .uid
+                    .map(|uid| uid.to_string())
+                    .unwrap_or_else(|| "?".to_string());
 
                 ListItem::new(format!(
-                    "{} [{}] PID:{:>6} {:>12} → {}{}",
+                    "{} [{}] PID:{:>6} UID:{:>5} {:>12} → {}{}",
                     source_icon,
                     event.timestamp,
                     event.pid,
+                    uid,
                     event.command,
                     event.event_type,
                     args_preview

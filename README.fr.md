@@ -23,7 +23,10 @@ Le comportement suivant a été validé sous Linux :
   du syscall, le timestamp, le PID, l'UID et le `comm` de 16 octets avant exec ;
 - les troncatures et erreurs de lecture de la mémoire utilisateur sont signalées
   explicitement ;
-- une exécution sans root sélectionne le collecteur `/proc` ;
+- le mode automatique ne déclare eBPF opérationnel qu'après la préparation de
+  l'objet, des deux tracepoints et de la RingBuf ;
+- une erreur d'initialisation environnementale déclenche le fallback `/proc`,
+  tandis que le mode eBPF explicite retourne une erreur exploitable ;
 - un smoke test root a capturé 101 événements ABI v2 en 8,6 secondes avec un
   arrêt propre.
 
@@ -56,23 +59,33 @@ Le programme userspace et l'objet eBPF sont compilés ensemble :
 cargo build
 ```
 
-Exécution avec root pour charger et attacher le programme eBPF :
+Le mode `auto`, utilisé par défaut, tente toute l'initialisation eBPF et ne
+bascule vers `/proc` que pour une limite environnementale :
 
 ```bash
 sudo ./target/debug/execve_probe
-```
-
-Exécution sans root pour utiliser le fallback `/proc` actuel :
-
-```bash
+# Sans les privilèges requis, la même commande bascule vers /proc.
 ./target/debug/execve_probe
 ```
 
-Lancement du dashboard dans le terminal :
+Pour imposer eBPF ou sélectionner directement `/proc` :
+
+```bash
+sudo ./target/debug/execve_probe --mode ebpf
+./target/debug/execve_probe --mode proc
+```
+
+Le dashboard accepte les mêmes modes :
 
 ```bash
 sudo ./target/debug/execve_probe --dashboard
+./target/debug/execve_probe --dashboard --mode proc
 ```
+
+Le code de sortie `0` indique un fonctionnement normal, y compris un fallback
+automatique réussi ; `1` indique une erreur runtime ou un mode eBPF obligatoire
+indisponible ; `2` indique des arguments CLI invalides. Voir la
+[documentation de sélection du backend](docs/EBPF_FALLBACK.fr.md).
 
 Le chemin de données `/proc` du dashboard n'est pas encore terminé ; voir
 [l'issue #9](https://github.com/MrWolfeez/Uphir/issues/9).
@@ -128,7 +141,7 @@ Le chemin de données `/proc` du dashboard n'est pas encore terminé ; voir
             │             │
        Sortie JSON    Dashboard TUI
 
-Fallback sans root : polling /proc → JSON normalisé
+Fallback automatique environnemental : polling /proc → JSON normalisé
 ```
 
 Le build eBPF est exécuté par `aya-build` depuis `execve_probe/build.rs`.
@@ -155,9 +168,9 @@ cargo build
 cargo test --workspace
 ```
 
-Le workspace exécute actuellement 14 tests partagés d'ABI/parsing et 2 tests
-userspace de génération JSON. L'automatisation de ces contrôles, du build eBPF,
-de Clippy, du formatage et de l'inspection ELF dans la CI reste suivie dans
+Le workspace exécute actuellement 14 tests partagés d'ABI/parsing et 15 tests
+userspace de politique backend, CLI et génération JSON. L'automatisation de ces
+contrôles, du build eBPF, de Clippy, du formatage et de l'inspection ELF dans la CI reste suivie dans
 [l'issue #10](https://github.com/MrWolfeez/Uphir/issues/10).
 
 Le linker peut afficher des avertissements `no embedded bitcode` pour des
@@ -172,12 +185,12 @@ Fondation terminée :
   (#17)](https://github.com/MrWolfeez/Uphir/issues/17)
 - [Capture du filename, des arguments et du résultat d'execve
   (#11)](https://github.com/MrWolfeez/Uphir/issues/11)
+- [Chargement eBPF robuste et fallback `/proc` automatique
+  (#12)](https://github.com/MrWolfeez/Uphir/issues/12)
 
 Travaux de priorité maximale :
 
-1. [Ajouter un chargement eBPF robuste et un fallback `/proc`
-   (#12)](https://github.com/MrWolfeez/Uphir/issues/12)
-2. [Ajouter des tests automatisés et une CI
+1. [Ajouter des tests automatisés et une CI
    (#10)](https://github.com/MrWolfeez/Uphir/issues/10)
 
 Voir toutes les [issues Uphir ouvertes](https://github.com/MrWolfeez/Uphir/issues).
@@ -190,6 +203,10 @@ code ainsi que les résultats de validation sont consignés dans
 
 Le contrat d'événement versionné entre le noyau et le userspace est documenté
 dans [`docs/EVENT_ABI.fr.md`](docs/EVENT_ABI.fr.md).
+
+La politique de fallback automatique, les étapes d'initialisation, les
+catégories d'erreur et les codes de sortie sont documentés dans
+[`docs/EBPF_FALLBACK.fr.md`](docs/EBPF_FALLBACK.fr.md).
 
 ## Note de sécurité
 
