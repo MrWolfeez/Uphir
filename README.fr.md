@@ -16,15 +16,21 @@ prêt pour la production.
 Le comportement suivant a été validé sous Linux :
 
 - l'objet eBPF est compilé de façon reproductible avec la toolchain verrouillée ;
-- le programme est chargé dans le noyau et attaché à `sys_enter_execve` ;
+- les programmes sont chargés dans le noyau et attachés à `sys_enter_execve`
+  et `sys_exit_execve` ;
 - les événements sont transmis au userspace par une RingBuf ;
-- le timestamp, le PID, l'UID et le `comm` de 16 octets sont exportés en JSON ;
+- l'ABI v2 exporte en JSON le chemin demandé de l'exécutable, argv, le résultat
+  du syscall, le timestamp, le PID, l'UID et le `comm` de 16 octets avant exec ;
+- les troncatures et erreurs de lecture de la mémoire utilisateur sont signalées
+  explicitement ;
 - une exécution sans root sélectionne le collecteur `/proc` ;
-- un test réel a capturé 170 événements en 33,6 secondes avec un arrêt propre.
+- un smoke test root a capturé 101 événements ABI v2 en 8,6 secondes avec un
+  arrêt propre.
 
-Les événements eBPF ne capturent pas encore le chemin demandé de l'exécutable
-ni argv. Le JSON contient donc actuellement `"executable": "unknown"` et un
-tableau `args` vide. Voir la [feuille de route](#feuille-de-route).
+La capture est volontairement limitée à 16 arguments et 95 octets utiles par
+argument. Les indicateurs de troncature rendent toute perte visible. La sonde
+actuelle couvre `execve`, mais pas `execveat` ; voir la
+[documentation de l'ABI](docs/EVENT_ABI.fr.md).
 
 ## Prérequis
 
@@ -77,13 +83,28 @@ Le chemin de données `/proc` du dashboard n'est pas encore terminé ; voir
 {
   "category": "EBPF_REALTIME",
   "event_type": "execve",
+  "metadata": {
+    "capture": {
+      "capture_flags": 0,
+      "captured_args_bytes": 9,
+      "captured_args_count": 2
+    },
+    "event_abi_version": 2,
+    "event_size_bytes": 1864
+  },
   "process": {
-    "args": [],
+    "args": ["status"],
     "args_truncated": false,
-    "command": "battery.sh",
-    "executable": "unknown",
-    "full_command": "battery.sh",
-    "pid": 396391,
+    "capture_error": false,
+    "comm_before_exec": "fish",
+    "command": "git",
+    "errno": null,
+    "exec_succeeded": true,
+    "executable": "/usr/bin/git",
+    "filename_truncated": false,
+    "full_command": "git status",
+    "pid": 1234,
+    "syscall_result": 0,
     "uid": 1000
   },
   "source": "ebpf_kernel"
@@ -95,9 +116,11 @@ Le chemin de données `/proc` du dashboard n'est pas encore terminé ; voir
 ```text
               Noyau Linux
                    │
-       Tracepoint sys_enter_execve
+    sys_enter_execve + sys_exit_execve
                    │
-          Programme eBPF Aya
+         Programmes eBPF Aya
+                   │
+       ExecveEvent ABI v2 partagée
                    │
                 RingBuf
                    │
@@ -129,11 +152,12 @@ Uphir/
 
 ```bash
 cargo build
-cargo test
+cargo test --workspace
 ```
 
-`cargo test` valide actuellement la compilation, mais n'exécute encore aucun
-test unitaire significatif. L'ajout de tests et d'une CI est suivi dans
+Le workspace exécute actuellement 14 tests partagés d'ABI/parsing et 2 tests
+userspace de génération JSON. L'automatisation de ces contrôles, du build eBPF,
+de Clippy, du formatage et de l'inspection ELF dans la CI reste suivie dans
 [l'issue #10](https://github.com/MrWolfeez/Uphir/issues/10).
 
 Le linker peut afficher des avertissements `no embedded bitcode` pour des
@@ -146,14 +170,14 @@ Fondation terminée :
 
 - [ABI d'événement partagée et versionnée
   (#17)](https://github.com/MrWolfeez/Uphir/issues/17)
+- [Capture du filename, des arguments et du résultat d'execve
+  (#11)](https://github.com/MrWolfeez/Uphir/issues/11)
 
 Travaux de priorité maximale :
 
-1. [Capturer le filename, les arguments et le résultat d'execve
-   (#11)](https://github.com/MrWolfeez/Uphir/issues/11)
-2. [Ajouter un chargement eBPF robuste et un fallback `/proc`
+1. [Ajouter un chargement eBPF robuste et un fallback `/proc`
    (#12)](https://github.com/MrWolfeez/Uphir/issues/12)
-3. [Ajouter des tests automatisés et une CI
+2. [Ajouter des tests automatisés et une CI
    (#10)](https://github.com/MrWolfeez/Uphir/issues/10)
 
 Voir toutes les [issues Uphir ouvertes](https://github.com/MrWolfeez/Uphir/issues).

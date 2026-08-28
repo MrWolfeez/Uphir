@@ -16,15 +16,19 @@ agent.
 The following behavior has been validated on Linux:
 
 - the eBPF object builds reproducibly with the toolchain pinned by the project;
-- the program loads into the kernel and attaches to `sys_enter_execve`;
+- the programs load into the kernel and attach to `sys_enter_execve` and
+  `sys_exit_execve`;
 - events are transferred to userspace through a RingBuf;
-- timestamp, PID, UID, and the 16-byte process `comm` are exported as JSON;
+- ABI v2 exports the requested executable path, argv, syscall outcome,
+  timestamp, PID, UID, and the pre-exec 16-byte process `comm` as JSON;
+- truncation and failures while reading user memory are explicitly reported;
 - non-root execution selects the `/proc` collector;
-- a real smoke test captured 170 events in 33.6 seconds and stopped cleanly.
+- a root smoke test captured 101 ABI v2 events in 8.6 seconds and stopped
+  cleanly.
 
-Current eBPF events do **not** capture the requested executable path or argv
-yet. Consequently, the JSON output currently uses `"executable": "unknown"`
-and an empty `args` array. See the [roadmap](#roadmap).
+Capture is intentionally bounded to 16 arguments and 95 useful bytes per
+argument. Truncation flags make any loss visible. The current probe covers
+`execve`, but not `execveat`; see the [event ABI documentation](docs/EVENT_ABI.md).
 
 ## Prerequisites
 
@@ -77,13 +81,28 @@ The `/proc` dashboard data path is not complete yet; see [issue
 {
   "category": "EBPF_REALTIME",
   "event_type": "execve",
+  "metadata": {
+    "capture": {
+      "capture_flags": 0,
+      "captured_args_bytes": 9,
+      "captured_args_count": 2
+    },
+    "event_abi_version": 2,
+    "event_size_bytes": 1864
+  },
   "process": {
-    "args": [],
+    "args": ["status"],
     "args_truncated": false,
-    "command": "battery.sh",
-    "executable": "unknown",
-    "full_command": "battery.sh",
-    "pid": 396391,
+    "capture_error": false,
+    "comm_before_exec": "fish",
+    "command": "git",
+    "errno": null,
+    "exec_succeeded": true,
+    "executable": "/usr/bin/git",
+    "filename_truncated": false,
+    "full_command": "git status",
+    "pid": 1234,
+    "syscall_result": 0,
     "uid": 1000
   },
   "source": "ebpf_kernel"
@@ -95,9 +114,11 @@ The `/proc` dashboard data path is not complete yet; see [issue
 ```text
              Linux kernel
                   │
-       sys_enter_execve tracepoint
+    sys_enter_execve + sys_exit_execve
                   │
-          Aya eBPF program
+          Aya eBPF programs
+                  │
+       shared ExecveEvent ABI v2
                   │
                RingBuf
                   │
@@ -129,11 +150,12 @@ Uphir/
 
 ```bash
 cargo build
-cargo test
+cargo test --workspace
 ```
 
-`cargo test` currently validates compilation but executes no meaningful unit
-tests. Adding tests and CI is tracked in [issue
+The workspace currently runs 14 shared ABI/parsing tests and 2 userspace JSON
+tests. Automating these checks, the eBPF build, Clippy, formatting, and ELF
+inspection in CI remains tracked in [issue
 #10](https://github.com/MrWolfeez/Uphir/issues/10).
 
 The linker can emit `no embedded bitcode` warnings for intermediate metadata
@@ -146,14 +168,14 @@ Completed foundation:
 
 - [Shared, versioned event ABI
   (#17)](https://github.com/MrWolfeez/Uphir/issues/17)
+- [Capture execve filename, arguments, and outcome
+  (#11)](https://github.com/MrWolfeez/Uphir/issues/11)
 
 Highest-priority work:
 
-1. [Capture execve filename, arguments, and outcome
-   (#11)](https://github.com/MrWolfeez/Uphir/issues/11)
-2. [Add graceful eBPF loading and automatic `/proc` fallback
+1. [Add graceful eBPF loading and automatic `/proc` fallback
    (#12)](https://github.com/MrWolfeez/Uphir/issues/12)
-3. [Add automated tests and CI
+2. [Add automated tests and CI
    (#10)](https://github.com/MrWolfeez/Uphir/issues/10)
 
 See all [open Uphir issues](https://github.com/MrWolfeez/Uphir/issues).
