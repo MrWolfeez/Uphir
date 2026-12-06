@@ -300,23 +300,21 @@ Les valeurs attendues pour Rust sont `nightly-2026-08-12` et `LLVM 23.1.0`.
 
 La compilation peut encore afficher :
 
-- des messages `ignoring ... no embedded bitcode` émis par `bpf-linker` pour des métadonnées ou objets intermédiaires ;
-- des avertissements userspace concernant une variable `monitor` inutilisée dans le mode dashboard ;
-- des champs inutilisés dans `dashboard.rs`.
+- des messages `ignoring ... no embedded bitcode` émis par `bpf-linker` pour
+  des métadonnées ou objets intermédiaires.
 
-Ces avertissements ne sont pas responsables de l'ancien échec LLVM et n'empêchent pas la génération d'un objet eBPF valide.
+Cet avertissement n'est pas responsable de l'ancien échec LLVM et n'empêche
+pas la génération d'un objet eBPF valide.
 
-Le formatage global du dépôt n'est pas encore uniforme. Les fichiers touchés par cette correction ont été formatés, mais `cargo fmt --all -- --check` signale encore des différences dans plusieurs fichiers historiques.
+Les sources Rust actives passent `cargo fmt --all -- --check`. Les contrôles
+Clippy userspace et eBPF sont exécutés séparément, car la crate eBPF cible
+`bpfel-unknown-none` et ne peut pas être contrôlée comme un binaire hôte.
 
-## Fichiers historiques non actifs
+## Fichiers historiques
 
-Les fichiers suivants contiennent encore des chemins ou une ancienne stratégie de build :
-
-- `execve_probe/build.rs.disabled` ;
-- `execve_probe/src/main.rs.ebpf_2.2.1` ;
-- différents fichiers `*.backup`.
-
-Ils ne sont pas utilisés par Cargo et ont été conservés pour ne pas supprimer les archives du projet. Ils ne reflètent pas le pipeline actif actuel.
+Les sources de sauvegarde inactives et l'ancien script de refactoring ont été
+retirés de l'arborescence avant la publication. Leurs versions précédentes
+restent disponibles dans l'historique Git.
 
 ## Conclusion
 

@@ -26,8 +26,8 @@ The following behavior has been validated on Linux:
   tracepoints, and the RingBuf are ready;
 - an environmental initialization failure falls back to `/proc`, while
   explicit eBPF mode exits with an actionable error;
-- a root smoke test captured 101 ABI v2 events in 8.6 seconds and stopped
-  cleanly.
+- root smoke tests captured valid ABI v2 events in both `auto` and explicit
+  `ebpf` modes and stopped cleanly.
 
 Capture is intentionally bounded to 16 arguments and 95 useful bytes per
 argument. Truncation flags make any loss visible. The current probe covers
@@ -210,6 +210,9 @@ This prototype observes process execution and currently requires root to load
 its eBPF program. Review the code and deployment environment before using it on
 a sensitive system. Least-privilege deployment is tracked in [issue
 #20](https://github.com/MrWolfeez/Uphir/issues/20).
+
+Please report vulnerabilities privately as described in the
+[security policy](SECURITY.md).
 
 ## License
 

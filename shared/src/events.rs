@@ -175,7 +175,9 @@ impl Default for ExecveEvent {
 
 /// A validated event returned by the version-aware userspace parser.
 #[cfg(feature = "std")]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+// Keep the event inline to avoid one heap allocation per RingBuf record.
+#[allow(clippy::large_enum_variant)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ParsedExecveEvent {
     V1(ExecveEventV1),
     V2(ExecveEvent),

@@ -326,28 +326,20 @@ Expected Rust values are `nightly-2026-08-12` and `LLVM 23.1.0`.
 The build can still report:
 
 - `ignoring ... no embedded bitcode` messages from `bpf-linker` for
-  metadata or intermediate objects;
-- an unused `monitor` variable in the dashboard path;
-- unused fields in `dashboard.rs`.
+  metadata or intermediate objects.
 
-These warnings did not cause the LLVM failure and do not prevent generation of
+This warning does not cause the LLVM failure and does not prevent generation of
 a valid eBPF object.
 
-Formatting is not yet consistent across all historical source files. Files
-changed by the build correction were formatted, but
-`cargo fmt --all -- --check` still reports differences elsewhere. Cleanup is
-tracked in [issue #14](https://github.com/MrWolfeez/Uphir/issues/14).
+The active Rust sources pass `cargo fmt --all -- --check`. Userspace and eBPF
+Clippy checks are run separately because the eBPF crate targets
+`bpfel-unknown-none` and cannot be checked as a host binary.
 
-## Inactive historical files
+## Historical files
 
-The following files still contain old paths or build strategies:
-
-- `execve_probe/build.rs.disabled`;
-- `execve_probe/src/main.rs.ebpf_2.2.1`;
-- several `*.backup` files.
-
-Cargo does not use these files. They were preserved to avoid deleting project
-history, but they do not describe the active pipeline.
+Inactive backup sources and the obsolete refactoring script were removed from
+the working tree before public release. Their previous versions remain
+available in Git history.
 
 ## Conclusion
 

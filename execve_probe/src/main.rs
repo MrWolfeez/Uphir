@@ -66,9 +66,15 @@ async fn main() -> ExitCode {
 
 async fn run(cli: Cli) -> Result<()> {
     if cli.dashboard {
-        eprintln!("🎯 EDR Probe v2.3.0 - Mode Dashboard TUI");
+        eprintln!(
+            "🎯 EDR Probe v{} - Mode Dashboard TUI",
+            env!("CARGO_PKG_VERSION")
+        );
     } else {
-        eprintln!("🎯 EDR Probe v2.3.0 - Mode Hybride Intelligent");
+        eprintln!(
+            "🎯 EDR Probe v{} - Mode Hybride Intelligent",
+            env!("CARGO_PKG_VERSION")
+        );
         eprintln!("💡 Utilisez --dashboard pour l'interface TUI");
     }
     eprintln!("🔧 Mode demandé : {}", cli.mode);
@@ -284,7 +290,7 @@ async fn run_ebpf_mode(mut runtime: EbpfRuntime, output: OutputTarget) -> Result
  */
 /// Format an ExecveEvent as normalized JSON for stdout or the dashboard.
 fn format_execve_event_as_json(event: &ParsedExecveEvent) -> String {
-    let timestamp_str = chrono::Utc::now().to_rfc3339();
+    let timestamp_str = jiff::Timestamp::now().to_string();
 
     let (timestamp_ns, process, capture) = match event {
         ParsedExecveEvent::V1(event) => {

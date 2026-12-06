@@ -27,8 +27,8 @@ Le comportement suivant a été validé sous Linux :
   l'objet, des deux tracepoints et de la RingBuf ;
 - une erreur d'initialisation environnementale déclenche le fallback `/proc`,
   tandis que le mode eBPF explicite retourne une erreur exploitable ;
-- un smoke test root a capturé 101 événements ABI v2 en 8,6 secondes avec un
-  arrêt propre.
+- des smoke tests root ont capturé des événements ABI v2 valides dans les
+  modes `auto` et `ebpf` explicite, avec un arrêt propre.
 
 La capture est volontairement limitée à 16 arguments et 95 octets utiles par
 argument. Les indicateurs de troncature rendent toute perte visible. La sonde
@@ -215,6 +215,9 @@ pour charger son programme eBPF. Examinez le code et l'environnement de
 déploiement avant de l'utiliser sur un système sensible. Le déploiement avec
 privilèges minimaux est suivi dans
 [l'issue #20](https://github.com/MrWolfeez/Uphir/issues/20).
+
+Merci de signaler les vulnérabilités en privé, selon la
+[politique de sécurité](SECURITY.md).
 
 ## Licence
 

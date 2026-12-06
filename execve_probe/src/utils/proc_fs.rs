@@ -1,5 +1,4 @@
-use std::fs;
-use std::process;
+use std::{fs, process};
 
 const MAX_ARGS_LENGTH: usize = 4096;
 const MAX_SINGLE_ARG_LENGTH: usize = 512;
@@ -11,7 +10,8 @@ pub fn read_proc_file(pid: u32, file: &str) -> Option<String> {
 }
 
 pub fn extract_status_field(status: &str, field: &str) -> Option<u32> {
-    status.lines()
+    status
+        .lines()
         .find(|line| line.starts_with(field))?
         .split_whitespace()
         .nth(1)?
@@ -20,9 +20,11 @@ pub fn extract_status_field(status: &str, field: &str) -> Option<u32> {
 }
 
 pub fn get_username_from_uid(uid: u32) -> String {
+    let uid = uid.to_string();
     if let Ok(output) = process::Command::new("getent")
-        .args(&["passwd", &uid.to_string()])
-        .output() {
+        .args(["passwd", uid.as_str()])
+        .output()
+    {
         if output.status.success() {
             let result = String::from_utf8_lossy(&output.stdout);
             if let Some(username) = result.split(':').next() {
@@ -38,35 +40,31 @@ pub fn get_username_from_uid(uid: u32) -> String {
 pub fn parse_command_args(cmdline: &str) -> (String, String, Vec<String>, bool) {
     let cleaned_cmdline = cmdline.replace('\0', " ");
     let full_command = cleaned_cmdline.trim().to_string();
-    
+
     if full_command.is_empty() {
-        return (
-            "unknown".to_string(),
-            "unknown".to_string(), 
-            vec![],
-            false
-        );
+        return ("unknown".to_string(), "unknown".to_string(), vec![], false);
     }
-    
+
     let (working_cmdline, is_truncated) = if full_command.len() > MAX_ARGS_LENGTH {
         (&full_command[..MAX_ARGS_LENGTH], true)
     } else {
         (full_command.as_str(), false)
     };
-    
+
     let args = smart_parse_args(working_cmdline);
-    
-    let command_name = args.first()
-        .map(|s| s.split('/').last().unwrap_or(s))
+
+    let command_name = args
+        .first()
+        .map(|s| s.rsplit('/').next().unwrap_or(s))
         .unwrap_or("unknown")
         .to_string();
-    
+
     let args_only: Vec<String> = if args.len() > 1 {
         args[1..].to_vec()
     } else {
         vec![]
     };
-    
+
     (command_name, full_command, args_only, is_truncated)
 }
 
@@ -76,7 +74,7 @@ fn smart_parse_args(cmdline: &str) -> Vec<String> {
     let mut in_quotes = false;
     let mut quote_char = ' ';
     let mut chars = cmdline.chars().peekable();
-    
+
     while let Some(ch) = chars.next() {
         match ch {
             '"' | '\'' if !in_quotes => {
@@ -114,7 +112,7 @@ fn smart_parse_args(cmdline: &str) -> Vec<String> {
             _ => current_arg.push(ch),
         }
     }
-    
+
     if !current_arg.is_empty() {
         if current_arg.len() > MAX_SINGLE_ARG_LENGTH {
             current_arg.truncate(MAX_SINGLE_ARG_LENGTH);
@@ -122,19 +120,16 @@ fn smart_parse_args(cmdline: &str) -> Vec<String> {
         }
         args.push(current_arg);
     }
-    
+
     if args.is_empty() && !cmdline.trim().is_empty() {
-        args = cmdline.split_whitespace()
-            .map(|s| s.to_string())
-            .collect();
+        args = cmdline.split_whitespace().map(|s| s.to_string()).collect();
     }
-    
+
     args
 }
 
 pub fn get_process_command_info(pid: u32) -> (String, String, Vec<String>, bool) {
-    let cmdline = read_proc_file(pid, "cmdline")
-        .unwrap_or_else(|| "unknown".to_string());
-    
+    let cmdline = read_proc_file(pid, "cmdline").unwrap_or_else(|| "unknown".to_string());
+
     parse_command_args(&cmdline)
 }
