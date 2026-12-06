@@ -1,0 +1,102 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  # Keep in sync with README.md and docs/CORRECTION_BUILD_EBPF.md.
+  BPF_LINKER_VERSION: "0.11.0"
+
+jobs:
+  rust:
+    name: Format, build, test, clippy, eBPF object
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      # rust-toolchain.toml is the single source of truth for the nightly,
+      # its components (rust-src, rustfmt, clippy) and the eBPF build.
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
+      - uses: cargo-bins/cargo-binstall@d0c688cadf2cc9c6a61c4f65e292c71d5ba86f23 # main
+
+      - name: Install bpf-linker
+        run: |
+          cargo binstall --no-confirm --locked "bpf-linker@${BPF_LINKER_VERSION}"
+          bpf-linker --version
+
+      - name: Format
+        run: cargo fmt --all -- --check
+
+      # build.rs of execve_probe compiles the eBPF program as well.
+      - name: Build (userspace + eBPF)
+        run: cargo build --locked
+
+      - name: Tests
+        run: cargo test --workspace --exclude execve_probe-ebpf --locked
+
+      # The eBPF crate only builds for bpfel-unknown-none, so it is excluded
+      # from the host-target run and checked separately below.
+      - name: Clippy (userspace)
+        run: cargo clippy --workspace --exclude execve_probe-ebpf --all-targets --locked -- -D warnings
+
+      # Run from the crate directory so that execve_probe-ebpf/.cargo/config.toml
+      # (build-std, rustflags) is picked up.
+      - name: Clippy (eBPF, bpfel-unknown-none)
+        working-directory: execve_probe-ebpf
+        run: cargo clippy --target bpfel-unknown-none --locked -- -D warnings
+
+      - name: Inspect the eBPF object
+        run: bash scripts/check-ebpf-object.sh
+
+  audit:
+    name: cargo audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      # Installed from outside the repository so rust-toolchain.toml does not
+      # force the nightly for this tool; the stable runner toolchain is enough.
+      - name: Install cargo-audit
+        working-directory: ${{ runner.temp }}
+        run: cargo install cargo-audit --locked
+
+      - name: Audit Cargo.lock
+        run: cargo-audit audit --file Cargo.lock
+
+  gitleaks:
+    name: Gitleaks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
