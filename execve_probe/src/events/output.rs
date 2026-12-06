@@ -1,23 +1,26 @@
 use std::time::{SystemTime, UNIX_EPOCH};
-use chrono::{TimeZone, Utc};
+
+use jiff::Timestamp;
 use serde_json;
 
-use crate::events::types::{EdrEventJson, ProcessInfo, EventMetadata};
-use crate::utils::proc_fs::{read_proc_file, extract_status_field, get_username_from_uid, get_process_command_info};
+use crate::{
+    events::types::{EdrEventJson, EventMetadata, ProcessInfo},
+    utils::proc_fs::{
+        extract_status_field, get_process_command_info, get_username_from_uid, read_proc_file,
+    },
+};
 
 pub fn output_json_event(pid: u32, category: &str) {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap();
-    
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+
     let timestamp_ns = now.as_nanos() as u64;
-    let dt_utc = Utc.timestamp_opt(now.as_secs() as i64, now.subsec_nanos()).unwrap();
-    
+    let dt_utc = Timestamp::new(now.as_secs() as i64, now.subsec_nanos() as i32).unwrap();
+
     let process_info = build_process_info(pid);
     let metadata = get_category_metadata(category);
-    
+
     let event = EdrEventJson {
-        timestamp: dt_utc.to_rfc3339(),
+        timestamp: dt_utc.to_string(),
         timestamp_ns,
         event_type: "execve".to_string(),
         category: category.to_string(),
@@ -32,15 +35,14 @@ pub fn output_json_event(pid: u32, category: &str) {
 
 fn build_process_info(pid: u32) -> ProcessInfo {
     // 🆕 Phase 2.2.1 - Utiliser le parser d'arguments
-    let (command_name, full_command, args, args_truncated) = 
-        get_process_command_info(pid);
-    
+    let (command_name, full_command, args, args_truncated) = get_process_command_info(pid);
+
     let status = read_proc_file(pid, "status").unwrap_or_default();
     let ppid = extract_status_field(&status, "PPid:").unwrap_or(0);
     let uid = extract_status_field(&status, "Uid:").unwrap_or(0);
-    
+
     let username = get_username_from_uid(uid);
-    
+
     let exe_path = std::fs::read_link(format!("/proc/{}/exe", pid))
         .map(|p| p.to_string_lossy().to_string())
         .unwrap_or_else(|_| "unknown".to_string());
@@ -50,7 +52,7 @@ fn build_process_info(pid: u32) -> ProcessInfo {
         ppid,
         user: username,
         uid,
-        command: command_name,  // 🆕 Nom de commande clean
+        command: command_name, // 🆕 Nom de commande clean
         executable: exe_path,
         // 🆕 Phase 2.2.1 - Arguments complets
         full_command: Some(full_command),
@@ -89,7 +91,11 @@ pub fn get_category_metadata(category: &str) -> EventMetadata {
             emoji: "🔐".to_string(),
             description: "Privilege escalation attempt".to_string(),
             risk_level: 90,
-            tags: vec!["privilege".to_string(), "escalation".to_string(), "security".to_string()],
+            tags: vec![
+                "privilege".to_string(),
+                "escalation".to_string(),
+                "security".to_string(),
+            ],
         },
         "EDITOR" => EventMetadata {
             emoji: "📝".to_string(),

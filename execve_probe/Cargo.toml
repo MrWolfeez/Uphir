@@ -2,6 +2,9 @@
 name = "execve_probe"
 version = "0.1.0"
 edition = "2021"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/MrWolfeez/Uphir"
+description = "Linux process execution monitor using Aya, eBPF, and a /proc fallback"
 
 [dependencies]
 aya = { workspace = true }
@@ -10,15 +13,20 @@ anyhow = { workspace = true }
 log = { workspace = true }
 tokio = { workspace = true }
 clap = { workspace = true }
-env_logger = "0.10"
-bytes = "1.0"
+env_logger = "0.11.12"
 shared = { path = "../shared" }
-chrono = { version = "0.4", features = ["serde"] }
+jiff = "1.1.0"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-libc = "0.2"        # ← Déplacer ici
+libc = "0.2"
+ratatui = "0.30.2"
+crossterm = "0.29"
+
+[build-dependencies]
+anyhow = { workspace = true }
+aya-build = { workspace = true }
+cargo_metadata = { workspace = true }
 
 [[bin]]
 name = "execve_probe"
 path = "src/main.rs"
-# Supprimer libc d'ici

@@ -1,11 +1,19 @@
-#![cfg_attr(feature = "ebpf", no_std)]  // no_std seulement pour eBPF
+#![cfg_attr(not(feature = "std"), no_std)]
 
-//! Structures partagées entre eBPF et userland
+//! Shared ABI definitions for Uphir's eBPF and userspace components.
 
 pub mod events;
 
-// Re-export pour faciliter l'utilisation
-pub use events::EdrEvent;
-
-// 🆕 Export des constantes pour eBPF
-pub use events::{EDR_FLAG_ARGS_TRUNCATED, EDR_FLAG_FILENAME_TRUNCATED, EDR_FLAG_FROM_PROC};
+#[cfg(feature = "std")]
+pub use events::{parse_execve_event, EventParseError, ParsedExecveEvent};
+pub use events::{
+    ExecveEvent, ExecveEventV1, EXECVE_ARG_LEN, EXECVE_EVENT_ABI_VERSION, EXECVE_EVENT_ALIGN,
+    EXECVE_EVENT_ARGS_COUNT_OFFSET, EXECVE_EVENT_ARGS_TOTAL_LEN_OFFSET,
+    EXECVE_EVENT_ARGUMENTS_OFFSET, EXECVE_EVENT_ARGUMENT_LENGTHS_OFFSET, EXECVE_EVENT_COMM_OFFSET,
+    EXECVE_EVENT_FILENAME_LEN_OFFSET, EXECVE_EVENT_FILENAME_OFFSET, EXECVE_EVENT_FLAGS_OFFSET,
+    EXECVE_EVENT_PID_OFFSET, EXECVE_EVENT_SIZE, EXECVE_EVENT_SUPPORTED_FLAGS,
+    EXECVE_EVENT_SYSCALL_RET_OFFSET, EXECVE_EVENT_TIMESTAMP_NS_OFFSET, EXECVE_EVENT_UID_OFFSET,
+    EXECVE_EVENT_V1_ABI_VERSION, EXECVE_EVENT_V1_ALIGN, EXECVE_EVENT_V1_SIZE, EXECVE_FILENAME_LEN,
+    EXECVE_FLAG_ARGS_TRUNCATED, EXECVE_FLAG_FILENAME_TRUNCATED, EXECVE_FLAG_READ_ERROR,
+    EXECVE_MAX_ARGS, EXECVE_RESULT_UNKNOWN, TASK_COMM_LEN,
+};

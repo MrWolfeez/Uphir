@@ -1,12 +1,12 @@
 use std::fs;
-use crate::process::classify::classify_process;
-use crate::utils::proc_fs::read_proc_file;
+
+use crate::{process::classify::classify_process, utils::proc_fs::read_proc_file};
 
 pub fn should_show_process(pid: u32) -> (bool, String) {
     let cmdline = read_proc_file(pid, "cmdline")
         .map(|s| s.replace('\0', " "))
         .unwrap_or_default();
-    
+
     let exe_path = fs::read_link(format!("/proc/{}/exe", pid))
         .map(|p| p.to_string_lossy().to_string())
         .unwrap_or_default();

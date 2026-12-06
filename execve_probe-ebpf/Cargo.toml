@@ -2,13 +2,18 @@
 name = "execve_probe-ebpf"
 version = "0.1.0"
 edition = "2021"
+license = "GPL-2.0-only OR MIT"
+repository = "https://github.com/MrWolfeez/Uphir"
+description = "Uphir eBPF program for Linux process execution monitoring"
+autolib = false
 
-[lib]
-crate-type = ["cdylib"]
+[[bin]]
+name = "execve_probe_ebpf"
+path = "src/lib.rs"
+test = false
+bench = false
 
 [dependencies]
 aya-ebpf = "0.1"
-aya-log-ebpf = "0.1"
 
-# 🆕 Dépendance vers shared avec feature eBPF
-shared = { path = "../shared", features = ["ebpf"] }
+shared = { path = "../shared", default-features = false, features = ["ebpf"] }

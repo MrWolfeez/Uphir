@@ -1,9 +1,9 @@
 use std::fs;
-use serde_json;
-use chrono::Utc;
 
-use crate::events::output::output_json_event;
-use crate::process::filter::should_show_process;
+use jiff::Timestamp;
+use serde_json;
+
+use crate::{events::output::output_json_event, process::filter::should_show_process};
 
 pub struct ProcessMonitor {
     known_pids: Vec<u32>,
@@ -22,7 +22,7 @@ impl ProcessMonitor {
 
     pub fn check_new_processes(&mut self) {
         let current_pids = get_current_pids();
-        
+
         for pid in &current_pids {
             if !self.known_pids.contains(pid) {
                 let (should_show, category) = should_show_process(*pid);
@@ -34,14 +34,14 @@ impl ProcessMonitor {
                 }
             }
         }
-        
+
         self.known_pids = current_pids;
     }
 
     pub fn print_final_stats(&self) {
         let stats = serde_json::json!({
             "event_type": "statistics",
-            "timestamp": Utc::now().to_rfc3339(),
+            "timestamp": Timestamp::now().to_string(),
             "summary": {
                 "events_shown": self.shown_count,
                 "events_filtered": self.filtered_count,
@@ -56,7 +56,12 @@ pub fn get_current_pids() -> Vec<u32> {
     fs::read_dir("/proc")
         .unwrap_or_else(|_| fs::read_dir("/proc").unwrap())
         .filter_map(|entry| {
-            entry.ok()?.file_name().to_string_lossy().parse::<u32>().ok()
+            entry
+                .ok()?
+                .file_name()
+                .to_string_lossy()
+                .parse::<u32>()
+                .ok()
         })
         .collect()
 }
