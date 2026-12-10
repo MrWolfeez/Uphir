@@ -193,10 +193,31 @@ Fondation terminée :
 - [Tests automatisés et CI userspace/eBPF
   (#10)](https://github.com/MrWolfeez/Uphir/issues/10)
 
-Travail de priorité élevée restant :
+Feuille de route d'implémentation restante (suivie dans les issues GitHub) :
 
-1. [Implémenter le flux d'événements `/proc` dans le dashboard
-   (#9)](https://github.com/MrWolfeez/Uphir/issues/9)
+1. **P1 — Fallback du dashboard :** [implémenter le flux d'événements `/proc`
+   dans le dashboard (#9)](https://github.com/MrWolfeez/Uphir/issues/9).
+2. **P1 — Fiabilité des événements :** [ajouter la gestion de la contre-pression
+   RingBuf et des métriques de performance exactes
+   (#13)](https://github.com/MrWolfeez/Uphir/issues/13).
+3. **P1 — Contexte processus :** [enrichir les événements avec le contexte
+   d'exécution (#18)](https://github.com/MrWolfeez/Uphir/issues/18).
+4. **P1 — Détection :** [construire un filtrage fiable et une classification
+   du risque (#19)](https://github.com/MrWolfeez/Uphir/issues/19), après
+   l'enrichissement des événements.
+
+Préparation de la publication et maintenance :
+
+- **P2 — Requis avant toute annonce de production :** [déploiement à privilèges
+  minimaux et packaging (#20)](https://github.com/MrWolfeez/Uphir/issues/20).
+- **P2 — Maintenance :** [réduire la dette technique et compléter la
+  documentation (#14)](https://github.com/MrWolfeez/Uphir/issues/14).
+
+Piste de cadrage séparée : un cockpit de développement en lecture seule est
+étudié comme application compagnon, en dehors du runtime EDR. Son cahier des
+charges initial est dans
+[`docs/DEVELOPMENT_COCKPIT.fr.md`](docs/DEVELOPMENT_COCKPIT.fr.md) ; son
+implémentation sera traitée séparément.
 
 Voir toutes les [issues Uphir ouvertes](https://github.com/MrWolfeez/Uphir/issues).
 

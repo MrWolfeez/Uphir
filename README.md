@@ -188,10 +188,29 @@ Completed foundation:
 - [Automated tests and CI for userspace and eBPF
   (#10)](https://github.com/MrWolfeez/Uphir/issues/10)
 
-Remaining high-priority work:
+Remaining implementation roadmap (tracked in GitHub Issues):
 
-1. [Implement `/proc` event streaming in the dashboard
-   (#9)](https://github.com/MrWolfeez/Uphir/issues/9)
+1. **P1 — Dashboard fallback:** [Implement `/proc` event streaming in the
+   dashboard (#9)](https://github.com/MrWolfeez/Uphir/issues/9).
+2. **P1 — Event reliability:** [Add RingBuf backpressure and accurate
+   performance metrics (#13)](https://github.com/MrWolfeez/Uphir/issues/13).
+3. **P1 — Process context:** [Enrich process events with execution context
+   (#18)](https://github.com/MrWolfeez/Uphir/issues/18).
+4. **P1 — Detection:** [Build reliable event filtering and risk classification
+   (#19)](https://github.com/MrWolfeez/Uphir/issues/19), after event enrichment.
+
+Release readiness and maintenance:
+
+- **P2 — Required before a production claim:** [Least-privilege deployment and
+  production packaging (#20)](https://github.com/MrWolfeez/Uphir/issues/20).
+- **P2 — Maintenance:** [Clean up technical debt and complete project
+  documentation (#14)](https://github.com/MrWolfeez/Uphir/issues/14).
+
+Separate planning track: a read-only engineering cockpit for understanding
+the project is being scoped as a companion app, outside the EDR runtime. Its
+initial requirements are in
+[`docs/DEVELOPMENT_COCKPIT.fr.md`](docs/DEVELOPMENT_COCKPIT.fr.md); implementation
+will be handled separately.
 
 See all [open Uphir issues](https://github.com/MrWolfeez/Uphir/issues).
 
