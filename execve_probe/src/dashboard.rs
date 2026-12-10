@@ -85,11 +85,7 @@ impl EDRDashboard {
         // Main loop
         loop {
             // Process incoming events
-            while let Ok(json_event) = event_receiver.try_recv() {
-                if let Ok(event) = self.parse_json_event(&json_event) {
-                    self.add_event(event);
-                }
-            }
+            self.process_pending_events(&event_receiver);
 
             // Update stats every second
             if last_stats_update
@@ -344,6 +340,14 @@ impl EDRDashboard {
         })
     }
 
+    fn process_pending_events(&mut self, event_receiver: &mpsc::Receiver<String>) {
+        while let Ok(json_event) = event_receiver.try_recv() {
+            if let Ok(event) = self.parse_json_event(&json_event) {
+                self.add_event(event);
+            }
+        }
+    }
+
     fn add_event(&mut self, event: EDREvent) {
         // Update stats
         self.stats.total_events += 1;
@@ -369,7 +373,10 @@ impl EDRDashboard {
     }
 
     fn update_stats(&mut self) {
-        let now = SystemTime::now();
+        self.update_stats_at(SystemTime::now());
+    }
+
+    fn update_stats_at(&mut self, now: SystemTime) {
         if let Ok(duration) = now.duration_since(self.stats.last_update) {
             let seconds = duration.as_secs_f64();
             if seconds > 0.0 {
@@ -390,5 +397,70 @@ impl EDRDashboard {
     fn reset_stats(&mut self) {
         self.stats = EDRStats::default();
         self.events.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn drains_events_from_channel_and_updates_source_statistics() {
+        let mut dashboard = EDRDashboard::new("auto", None);
+        let (sender, receiver) = mpsc::channel();
+
+        sender
+            .send(
+                r#"{"timestamp":"2026-12-10T12:00:00Z","event_type":"execve","source":"ebpf_kernel","process":{"pid":42,"uid":1000,"command":"sh","args":["-c","echo hello"]}}"#.to_string(),
+            )
+            .unwrap();
+        sender.send("not valid JSON".to_string()).unwrap();
+        sender
+            .send(
+                r#"{"timestamp":"2026-12-10T12:00:01Z","event_type":"execve","source":"proc_fallback","process":{"pid":43,"command":"echo","args":["hello"]}}"#.to_string(),
+            )
+            .unwrap();
+
+        dashboard.process_pending_events(&receiver);
+
+        assert_eq!(dashboard.stats.total_events, 2);
+        assert_eq!(dashboard.stats.ebpf_events, 1);
+        assert_eq!(dashboard.stats.proc_events, 1);
+        assert_eq!(dashboard.mode, "eBPF Active");
+        assert_eq!(dashboard.events[0].pid, 42);
+        assert_eq!(dashboard.events[0].uid, Some(1000));
+        assert_eq!(dashboard.events[0].args, ["-c", "echo hello"]);
+        assert_eq!(dashboard.events[1].pid, 43);
+        assert_eq!(dashboard.events[1].uid, None);
+        assert_eq!(dashboard.events[1].args, ["hello"]);
+
+        let start = SystemTime::UNIX_EPOCH + Duration::from_secs(10);
+        dashboard.stats.last_update = start;
+        dashboard.update_stats_at(start + Duration::from_secs(2));
+        assert_eq!(dashboard.stats.events_per_sec, 1.0);
+    }
+
+    #[test]
+    fn proc_only_events_select_fallback_mode_and_stats_reset_clears_state() {
+        let mut dashboard = EDRDashboard::new("auto", None);
+        let event = dashboard
+            .parse_json_event(
+                r#"{"timestamp":"2026-12-10T12:00:00Z","event_type":"execve","source":"proc_fallback","process":{"pid":7,"command":"echo","args":[]}}"#,
+            )
+            .unwrap();
+
+        dashboard.add_event(event);
+
+        assert_eq!(dashboard.mode, "/proc Fallback");
+        assert_eq!(dashboard.stats.total_events, 1);
+        assert_eq!(dashboard.stats.proc_events, 1);
+
+        dashboard.reset_stats();
+
+        assert!(dashboard.events.is_empty());
+        assert_eq!(dashboard.stats.total_events, 0);
+        assert_eq!(dashboard.stats.ebpf_events, 0);
+        assert_eq!(dashboard.stats.proc_events, 0);
+        assert_eq!(dashboard.stats.events_per_sec, 0.0);
     }
 }

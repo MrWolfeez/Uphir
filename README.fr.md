@@ -168,10 +168,13 @@ cargo build
 cargo test --workspace
 ```
 
-Le workspace exécute actuellement 14 tests partagés d'ABI/parsing et 15 tests
-userspace de politique backend, CLI et génération JSON. L'automatisation de ces
-contrôles, du build eBPF, de Clippy, du formatage et de l'inspection ELF dans la CI reste suivie dans
-[l'issue #10](https://github.com/MrWolfeez/Uphir/issues/10).
+Le workspace exécute actuellement 14 tests partagés d'ABI/parsing et 17 tests
+userspace de politique backend, CLI, JSON et dashboard. La
+[CI GitHub Actions](.github/workflows/ci.yml) exécute le formatage, les builds
+userspace et eBPF, les tests du workspace, Clippy strict sur les deux cibles,
+l'inspection ELF, `cargo audit` et Gitleaks sur les pull requests et les pushes
+vers `main`. Dependabot vérifie chaque semaine les dépendances Cargo et GitHub
+Actions.
 
 Le linker peut afficher des avertissements `no embedded bitcode` pour des
 objets intermédiaires de métadonnées. Ils n'empêchent pas la génération de
@@ -187,11 +190,13 @@ Fondation terminée :
   (#11)](https://github.com/MrWolfeez/Uphir/issues/11)
 - [Chargement eBPF robuste et fallback `/proc` automatique
   (#12)](https://github.com/MrWolfeez/Uphir/issues/12)
+- [Tests automatisés et CI userspace/eBPF
+  (#10)](https://github.com/MrWolfeez/Uphir/issues/10)
 
-Travaux de priorité maximale :
+Travail de priorité élevée restant :
 
-1. [Ajouter des tests automatisés et une CI
-   (#10)](https://github.com/MrWolfeez/Uphir/issues/10)
+1. [Implémenter le flux d'événements `/proc` dans le dashboard
+   (#9)](https://github.com/MrWolfeez/Uphir/issues/9)
 
 Voir toutes les [issues Uphir ouvertes](https://github.com/MrWolfeez/Uphir/issues).
 

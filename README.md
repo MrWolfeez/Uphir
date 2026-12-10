@@ -165,10 +165,11 @@ cargo build
 cargo test --workspace
 ```
 
-The workspace currently runs 14 shared ABI/parsing tests and 15 userspace
-backend-policy, CLI, and JSON tests. Automating these checks, the eBPF build,
-Clippy, formatting, and ELF inspection in CI remains tracked in [issue
-#10](https://github.com/MrWolfeez/Uphir/issues/10).
+The workspace currently runs 14 shared ABI/parsing tests and 17 userspace
+backend-policy, CLI, JSON, and dashboard tests. [GitHub Actions CI](.github/workflows/ci.yml)
+runs formatting, the userspace and eBPF build, workspace tests, strict Clippy
+checks, ELF inspection, `cargo audit`, and Gitleaks on pull requests and pushes
+to `main`. Dependabot checks Cargo and GitHub Actions dependencies weekly.
 
 The linker can emit `no embedded bitcode` warnings for intermediate metadata
 objects. These warnings do not prevent generation of the validated Linux BPF
@@ -184,11 +185,13 @@ Completed foundation:
   (#11)](https://github.com/MrWolfeez/Uphir/issues/11)
 - [Add graceful eBPF loading and automatic `/proc` fallback
   (#12)](https://github.com/MrWolfeez/Uphir/issues/12)
+- [Automated tests and CI for userspace and eBPF
+  (#10)](https://github.com/MrWolfeez/Uphir/issues/10)
 
-Highest-priority work:
+Remaining high-priority work:
 
-1. [Add automated tests and CI
-   (#10)](https://github.com/MrWolfeez/Uphir/issues/10)
+1. [Implement `/proc` event streaming in the dashboard
+   (#9)](https://github.com/MrWolfeez/Uphir/issues/9)
 
 See all [open Uphir issues](https://github.com/MrWolfeez/Uphir/issues).
 
