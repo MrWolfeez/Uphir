@@ -166,9 +166,13 @@ cargo test --workspace
 ```
 
 The workspace currently runs 14 shared ABI/parsing tests and 15 userspace
-backend-policy, CLI, and JSON tests. Automating these checks, the eBPF build,
-Clippy, formatting, and ELF inspection in CI remains tracked in [issue
-#10](https://github.com/MrWolfeez/Uphir/issues/10).
+backend-policy, CLI, and JSON tests. [GitHub Actions CI](.github/workflows/ci.yml)
+runs formatting, the userspace and eBPF build, workspace tests, strict Clippy
+checks, ELF inspection, `cargo audit`, and Gitleaks on pull requests and pushes
+to `main`. Dependabot checks Cargo and GitHub Actions dependencies weekly.
+
+Dedicated tests for dashboard event delivery and statistics are still tracked
+in [issue #10](https://github.com/MrWolfeez/Uphir/issues/10).
 
 The linker can emit `no embedded bitcode` warnings for intermediate metadata
 objects. These warnings do not prevent generation of the validated Linux BPF
@@ -187,7 +191,7 @@ Completed foundation:
 
 Highest-priority work:
 
-1. [Add automated tests and CI
+1. [Add dashboard event-delivery and statistics tests
    (#10)](https://github.com/MrWolfeez/Uphir/issues/10)
 
 See all [open Uphir issues](https://github.com/MrWolfeez/Uphir/issues).
