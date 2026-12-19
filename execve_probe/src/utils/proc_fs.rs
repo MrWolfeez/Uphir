@@ -46,7 +46,10 @@ pub fn parse_command_args(cmdline: &str) -> (String, String, Vec<String>, bool) 
     }
 
     let (working_cmdline, is_truncated) = if full_command.len() > MAX_ARGS_LENGTH {
-        (&full_command[..MAX_ARGS_LENGTH], true)
+        (
+            prefix_at_char_boundary(&full_command, MAX_ARGS_LENGTH),
+            true,
+        )
     } else {
         (full_command.as_str(), false)
     };
@@ -87,8 +90,7 @@ fn smart_parse_args(cmdline: &str) -> Vec<String> {
             ' ' | '\t' if !in_quotes => {
                 if !current_arg.is_empty() {
                     if current_arg.len() > MAX_SINGLE_ARG_LENGTH {
-                        current_arg.truncate(MAX_SINGLE_ARG_LENGTH);
-                        current_arg.push_str("...");
+                        truncate_argument(&mut current_arg);
                     }
                     args.push(current_arg.clone());
                     current_arg.clear();
@@ -115,8 +117,7 @@ fn smart_parse_args(cmdline: &str) -> Vec<String> {
 
     if !current_arg.is_empty() {
         if current_arg.len() > MAX_SINGLE_ARG_LENGTH {
-            current_arg.truncate(MAX_SINGLE_ARG_LENGTH);
-            current_arg.push_str("...");
+            truncate_argument(&mut current_arg);
         }
         args.push(current_arg);
     }
@@ -128,8 +129,37 @@ fn smart_parse_args(cmdline: &str) -> Vec<String> {
     args
 }
 
-pub fn get_process_command_info(pid: u32) -> (String, String, Vec<String>, bool) {
-    let cmdline = read_proc_file(pid, "cmdline").unwrap_or_else(|| "unknown".to_string());
+fn prefix_at_char_boundary(value: &str, max_bytes: usize) -> &str {
+    let mut end = value.len().min(max_bytes);
+    while !value.is_char_boundary(end) {
+        end -= 1;
+    }
+    &value[..end]
+}
 
-    parse_command_args(&cmdline)
+fn truncate_argument(argument: &mut String) {
+    let end = prefix_at_char_boundary(argument, MAX_SINGLE_ARG_LENGTH).len();
+    argument.truncate(end);
+    argument.push_str("...");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn command_truncation_respects_utf8_character_boundaries() {
+        let argument = format!("{}é", "a".repeat(MAX_SINGLE_ARG_LENGTH - 1));
+        let command = format!("cmd {argument}");
+
+        let (_, _, args, truncated) = parse_command_args(&command);
+
+        assert!(!truncated);
+        assert!(args[0].ends_with("..."));
+        assert!(args[0].is_char_boundary(args[0].len()));
+
+        let long_command = format!("cmd {}é", "a".repeat(MAX_ARGS_LENGTH - 5));
+        let (_, _, _, truncated) = parse_command_args(&long_command);
+        assert!(truncated);
+    }
 }

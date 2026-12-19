@@ -82,15 +82,15 @@ a root or BPF/PERFMON capability hint after an environment error.
 | `1` | runtime failure, internal failure, or unavailable required eBPF |
 | `2` | invalid CLI arguments |
 
-## Dashboard and issue #9
+## Dashboard `/proc` event stream
 
 The dashboard receives the already selected backend and does not repeat
-initialization. In `/proc` mode its header displays a yellow warning that the
-streaming path is still limited and points to
-[issue #9](https://github.com/MrWolfeez/Uphir/issues/9).
-
-This change intentionally does not implement the dashboard `/proc` event
-producer. Keeping that work separate prevents issue #9 from leaking into #12.
+initialization. In `/proc` mode, a producer polls every 500 ms and sends
+normalized `process_observed` events through the same dashboard channel used by
+eBPF. The header warns that these are approximate observations: a process can
+start and exit between polls, and `/proc` cannot provide the exact `execve`
+time or result. Closing the dashboard signals the producer to stop cleanly.
+See [issue #9](https://github.com/MrWolfeez/Uphir/issues/9).
 
 ## Validation
 

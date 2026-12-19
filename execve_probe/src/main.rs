@@ -162,19 +162,23 @@ async fn run_dashboard_mode(backend: Backend<EbpfRuntime>) -> Result<()> {
             (
                 "/proc Fallback",
                 Some(format!(
-                    "⚠ Backend /proc actif.{cause} Streaming dashboard limité : issue #9."
+                    "⚠ Backend /proc actif.{cause} Les événements reflètent les nouveaux processus vus par polling."
                 )),
             )
         }
     };
 
     let (tx, rx) = mpsc::channel();
+    let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel();
     let producer_handle = tokio::spawn(async move {
-        let result = match backend {
-            Backend::Ebpf(runtime) => run_ebpf_mode(runtime, OutputTarget::Dashboard(tx)).await,
-            Backend::ProcFs { .. } => run_proc_mode_with_channel(tx).await,
+        let producer = async move {
+            match backend {
+                Backend::Ebpf(runtime) => run_ebpf_mode(runtime, OutputTarget::Dashboard(tx)).await,
+                Backend::ProcFs { .. } => run_proc_mode_with_channel(tx).await,
+            }
         };
-        if let Err(error) = result {
+
+        if let Err(error) = stop_on_dashboard_close(producer, shutdown_rx).await {
             eprintln!("❌ Erreur du collecteur : {error:#}");
         }
     });
@@ -184,13 +188,14 @@ async fn run_dashboard_mode(backend: Backend<EbpfRuntime>) -> Result<()> {
         if let Err(error) = dashboard.run(rx) {
             eprintln!("❌ Erreur Dashboard : {error}");
         }
+        let _ = shutdown_tx.send(());
     });
 
-    dashboard_handle
-        .join()
-        .map_err(|_| anyhow!("le thread du dashboard a paniqué"))?;
-    producer_handle.abort();
-    let _ = producer_handle.await;
+    let dashboard_result = dashboard_handle.join();
+    producer_handle
+        .await
+        .map_err(|_| anyhow!("le thread du collecteur a paniqué"))?;
+    dashboard_result.map_err(|_| anyhow!("le thread du dashboard a paniqué"))?;
 
     Ok(())
 }
@@ -207,7 +212,14 @@ async fn run_proc_mode() -> Result<()> {
         tokio::select! {
             _ = signal::ctrl_c() => break,
             _ = tokio::time::sleep(Duration::from_millis(500)) => {
-                monitor.check_new_processes();
+                match monitor.check_new_processes() {
+                    Ok(events) => {
+                        for event in events {
+                            println!("{event}");
+                        }
+                    }
+                    Err(error) => eprintln!("⚠️ Lecture de /proc impossible : {error}; nouvelle tentative au prochain cycle"),
+                }
             }
         }
     }
@@ -218,19 +230,58 @@ async fn run_proc_mode() -> Result<()> {
     Ok(())
 }
 
-/// `/proc` placeholder producer for the dashboard. Event delivery is #9.
-async fn run_proc_mode_with_channel(_tx: mpsc::Sender<String>) -> Result<()> {
+/// Poll `/proc` and send normalized process events to the dashboard.
+async fn run_proc_mode_with_channel(tx: mpsc::Sender<String>) -> Result<()> {
     eprintln!("📁 Monitoring /proc pour le dashboard...");
-    eprintln!("⚠️  Streaming /proc du dashboard non implémenté : issue #9");
+    eprintln!("⏱️  Polling /proc toutes les 500 ms ; les timestamps sont approximatifs");
+
+    let mut monitor = ProcessMonitor::new();
+    let mut interval = tokio::time::interval(Duration::from_millis(500));
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
     loop {
         tokio::select! {
             _ = signal::ctrl_c() => break,
-            _ = tokio::time::sleep(Duration::from_millis(500)) => {}
+            _ = interval.tick() => {
+                match monitor.check_new_processes() {
+                    Ok(events) => {
+                        if !send_proc_events(&tx, events) {
+                            eprintln!("ℹ️  Dashboard fermé ; arrêt du collecteur /proc");
+                            break;
+                        }
+                    }
+                    Err(error) => eprintln!("⚠️ Lecture de /proc impossible : {error}; le dashboard continue et une nouvelle tentative sera faite"),
+                }
+            }
         }
     }
 
     Ok(())
+}
+
+fn send_proc_events(sender: &mpsc::Sender<String>, events: Vec<String>) -> bool {
+    for event in events {
+        if sender.send(event).is_err() {
+            return false;
+        }
+    }
+    true
+}
+
+async fn stop_on_dashboard_close<F>(
+    producer: F,
+    shutdown: tokio::sync::oneshot::Receiver<()>,
+) -> Result<()>
+where
+    F: std::future::Future<Output = Result<()>>,
+{
+    tokio::select! {
+        result = producer => result,
+        _ = shutdown => {
+            eprintln!("ℹ️  Dashboard fermé ; arrêt du collecteur");
+            Ok(())
+        }
+    }
 }
 
 enum OutputTarget {
@@ -297,8 +348,11 @@ fn format_execve_event_as_json(event: &ParsedExecveEvent) -> String {
             let comm = nul_terminated_string(&event.comm);
             let process = serde_json::json!({
                 "pid": event.pid,
+                "ppid": null,
+                "user": null,
                 "uid": event.uid,
-                "command": comm,
+                "command": comm.clone(),
+                "comm_before_exec": comm,
                 "executable": "unknown",
                 "full_command": comm,
                 "args": [],
@@ -353,6 +407,8 @@ fn format_execve_event_as_json(event: &ParsedExecveEvent) -> String {
 
             let process = serde_json::json!({
                 "pid": event.pid,
+                "ppid": null,
+                "user": null,
                 "uid": event.uid,
                 "command": command,
                 "comm_before_exec": comm,
@@ -409,6 +465,36 @@ mod tests {
     use shared::{ExecveEvent, EXECVE_FLAG_ARGS_TRUNCATED};
 
     use super::*;
+
+    #[test]
+    fn proc_events_are_delivered_and_a_closed_dashboard_rejects_the_producer() {
+        let (sender, receiver) = mpsc::channel();
+        let event = r#"{"event_type":"process_observed","source":"proc_fallback"}"#.to_string();
+
+        assert!(send_proc_events(&sender, vec![event.clone()]));
+        assert_eq!(receiver.recv().unwrap(), event);
+
+        drop(receiver);
+        assert!(!send_proc_events(&sender, vec!["next event".to_string()]));
+    }
+
+    #[tokio::test]
+    async fn dashboard_close_cancels_the_producer_future() {
+        let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel();
+        let producer = async {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            Ok(())
+        };
+        let task = tokio::spawn(stop_on_dashboard_close(producer, shutdown_rx));
+
+        shutdown_tx.send(()).unwrap();
+
+        tokio::time::timeout(Duration::from_millis(100), task)
+            .await
+            .expect("producer should stop immediately")
+            .unwrap()
+            .unwrap();
+    }
 
     #[test]
     fn cli_defaults_to_auto_without_dashboard() {
@@ -469,6 +555,28 @@ mod tests {
         let json: serde_json::Value =
             serde_json::from_str(&format_execve_event_as_json(&captured_event(0))).unwrap();
 
+        for field in [
+            "pid",
+            "ppid",
+            "user",
+            "uid",
+            "command",
+            "comm_before_exec",
+            "executable",
+            "full_command",
+            "args",
+            "args_truncated",
+            "filename_truncated",
+            "capture_error",
+            "exec_succeeded",
+            "syscall_result",
+            "errno",
+        ] {
+            assert!(
+                json["process"].get(field).is_some(),
+                "missing process field {field}"
+            );
+        }
         assert_eq!(json["process"]["command"], "git");
         assert_eq!(json["process"]["executable"], "/usr/bin/git");
         assert_eq!(json["process"]["full_command"], "git status");
