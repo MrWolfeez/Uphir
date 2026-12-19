@@ -1,6 +1,6 @@
 use std::{
     io,
-    sync::mpsc,
+    sync::mpsc::{self, TryRecvError},
     time::{Duration, SystemTime},
 };
 
@@ -85,7 +85,9 @@ impl EDRDashboard {
         // Main loop
         loop {
             // Process incoming events
-            self.process_pending_events(&event_receiver);
+            if self.process_pending_events(&event_receiver) {
+                break;
+            }
 
             // Update stats every second
             if last_stats_update
@@ -340,10 +342,18 @@ impl EDRDashboard {
         })
     }
 
-    fn process_pending_events(&mut self, event_receiver: &mpsc::Receiver<String>) {
-        while let Ok(json_event) = event_receiver.try_recv() {
-            if let Ok(event) = self.parse_json_event(&json_event) {
-                self.add_event(event);
+    /// Drain pending messages. Return true when the producer has disconnected.
+    fn process_pending_events(&mut self, event_receiver: &mpsc::Receiver<String>) -> bool {
+        loop {
+            match event_receiver.try_recv() {
+                Ok(json_event) => match self.parse_json_event(&json_event) {
+                    Ok(event) => self.add_event(event),
+                    Err(error) => {
+                        eprintln!("⚠️ Événement JSON du dashboard ignoré : {error}");
+                    }
+                },
+                Err(TryRecvError::Empty) => return false,
+                Err(TryRecvError::Disconnected) => return true,
             }
         }
     }
@@ -417,11 +427,11 @@ mod tests {
         sender.send("not valid JSON".to_string()).unwrap();
         sender
             .send(
-                r#"{"timestamp":"2026-12-10T12:00:01Z","event_type":"execve","source":"proc_fallback","process":{"pid":43,"command":"echo","args":["hello"]}}"#.to_string(),
+                r#"{"timestamp":"2026-12-10T12:00:01Z","event_type":"process_observed","source":"proc_fallback","process":{"pid":43,"command":"echo","args":["hello"]}}"#.to_string(),
             )
             .unwrap();
 
-        dashboard.process_pending_events(&receiver);
+        assert!(!dashboard.process_pending_events(&receiver));
 
         assert_eq!(dashboard.stats.total_events, 2);
         assert_eq!(dashboard.stats.ebpf_events, 1);
@@ -438,6 +448,16 @@ mod tests {
         dashboard.stats.last_update = start;
         dashboard.update_stats_at(start + Duration::from_secs(2));
         assert_eq!(dashboard.stats.events_per_sec, 1.0);
+    }
+
+    #[test]
+    fn disconnected_event_channel_ends_dashboard_loop() {
+        let (sender, receiver) = mpsc::channel();
+        drop(sender);
+
+        let mut dashboard = EDRDashboard::new("auto", None);
+
+        assert!(dashboard.process_pending_events(&receiver));
     }
 
     #[test]

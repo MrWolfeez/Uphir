@@ -84,8 +84,9 @@ Exit code `0` means normal operation (including a successful automatic
 fallback), `1` reports a runtime or required-eBPF failure, and `2` reports
 invalid CLI arguments. See the [backend selection documentation](docs/EBPF_FALLBACK.md).
 
-The `/proc` dashboard data path is not complete yet; see [issue
-#9](https://github.com/MrWolfeez/Uphir/issues/9).
+The `/proc` dashboard reports newly observed processes through 500 ms polling.
+It is an approximation of process start, not an exact `execve` tracepoint, and
+short-lived processes can start and exit between polls.
 
 ## Example output
 
@@ -187,11 +188,8 @@ Completed foundation:
   (#12)](https://github.com/MrWolfeez/Uphir/issues/12)
 - [Automated tests and CI for userspace and eBPF
   (#10)](https://github.com/MrWolfeez/Uphir/issues/10)
-
-Remaining high-priority work:
-
-1. [Implement `/proc` event streaming in the dashboard
-   (#9)](https://github.com/MrWolfeez/Uphir/issues/9)
+- [Stream `/proc` fallback events in the dashboard
+  (#9)](https://github.com/MrWolfeez/Uphir/issues/9)
 
 See all [open Uphir issues](https://github.com/MrWolfeez/Uphir/issues).
 

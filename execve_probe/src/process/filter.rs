@@ -1,24 +1,29 @@
-use std::fs;
+use std::{fs, io};
 
-use crate::{process::classify::classify_process, utils::proc_fs::read_proc_file};
+use crate::process::classify::classify_process;
 
-pub fn should_show_process(pid: u32) -> (bool, String) {
-    let cmdline = read_proc_file(pid, "cmdline")
-        .map(|s| s.replace('\0', " "))
-        .unwrap_or_default();
+pub fn should_show_process(pid: u32) -> io::Result<(bool, String)> {
+    let cmdline =
+        String::from_utf8_lossy(&fs::read(format!("/proc/{pid}/cmdline"))?).replace('\0', " ");
 
-    let exe_path = fs::read_link(format!("/proc/{}/exe", pid))
-        .map(|p| p.to_string_lossy().to_string())
-        .unwrap_or_default();
+    let exe_path = match fs::read_link(format!("/proc/{pid}/exe")) {
+        Ok(path) => path.to_string_lossy().to_string(),
+        // Kernel threads have no executable link; short-lived processes also
+        // disappear between the directory scan and this read.
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Ok((false, "unavailable".to_string()));
+        }
+        Err(error) => return Err(error),
+    };
 
     // ÉTAPE 1: FILTRAGE ANTI-SPAM
     if should_filter_as_spam(&cmdline, &exe_path) {
-        return (false, "filtered".to_string());
+        return Ok((false, "filtered".to_string()));
     }
 
     // ÉTAPE 2: CLASSIFICATION
     let category = classify_process(pid, &cmdline, &exe_path);
-    (true, category)
+    Ok((true, category))
 }
 
 fn should_filter_as_spam(cmdline: &str, exe_path: &str) -> bool {

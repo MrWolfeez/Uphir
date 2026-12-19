@@ -82,15 +82,16 @@ environnementale survient.
 | `1` | erreur runtime, erreur interne ou eBPF explicite indisponible |
 | `2` | arguments CLI invalides |
 
-## Dashboard et limite #9
+## Flux d'événements `/proc` du dashboard
 
 Le dashboard reçoit le backend déjà sélectionné et ne répète pas
-l'initialisation. En mode `/proc`, son en-tête affiche un avertissement jaune
-qui indique explicitement que le streaming est encore limité et renvoie vers
+l'initialisation. En mode `/proc`, un producteur effectue un polling toutes
+les 500 ms et envoie des événements normalisés `process_observed` par le même
+canal dashboard que celui d'eBPF. L'en-tête avertit que ces observations sont
+approximatives : un processus peut démarrer et terminer entre deux scans, et
+`/proc` ne fournit ni l'instant exact ni le résultat de l'appel `execve`. La
+fermeture du dashboard demande l'arrêt propre du producteur. Voir
 [l'issue #9](https://github.com/MrWolfeez/Uphir/issues/9).
-
-Cette livraison ne remplit volontairement pas le producteur d'événements
-`/proc` du dashboard. Cette séparation empêche le scope de #9 de fuir dans #12.
 
 ## Validation
 

@@ -87,8 +87,10 @@ automatique réussi ; `1` indique une erreur runtime ou un mode eBPF obligatoire
 indisponible ; `2` indique des arguments CLI invalides. Voir la
 [documentation de sélection du backend](docs/EBPF_FALLBACK.fr.md).
 
-Le chemin de données `/proc` du dashboard n'est pas encore terminé ; voir
-[l'issue #9](https://github.com/MrWolfeez/Uphir/issues/9).
+Le dashboard `/proc` signale les nouveaux processus par polling toutes les
+500 ms. Cela donne une observation approximative du démarrage, pas un tracepoint
+`execve` exact ; un processus très court peut démarrer et terminer entre deux
+scans.
 
 ## Exemple de sortie
 
@@ -192,11 +194,8 @@ Fondation terminée :
   (#12)](https://github.com/MrWolfeez/Uphir/issues/12)
 - [Tests automatisés et CI userspace/eBPF
   (#10)](https://github.com/MrWolfeez/Uphir/issues/10)
-
-Travail de priorité élevée restant :
-
-1. [Implémenter le flux d'événements `/proc` dans le dashboard
-   (#9)](https://github.com/MrWolfeez/Uphir/issues/9)
+- [Flux des événements du fallback `/proc` dans le dashboard
+  (#9)](https://github.com/MrWolfeez/Uphir/issues/9)
 
 Voir toutes les [issues Uphir ouvertes](https://github.com/MrWolfeez/Uphir/issues).
 
